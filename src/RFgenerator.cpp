@@ -154,6 +154,14 @@
 //      - Fixed bugs related to BIAS voltage updating, this bug was due to the 
 //        updates performed for the other firmware varients.
 //      - Fixed bug in the USEDMA command, it was not updating the bias value when the command was issued.
+//    Version 1.9, Nov 18, 2026
+//      - Added filtering to the RF level readback in PWL mode
+//      - PWL lookup no longer divides by zero on duplicate ADC table values
+//      - PWL lookup clamps extrapolated values below the first point to 0
+//      - Closed loop control is suspended if a PWL table has less than 2 points
+//      - CALRFL forces open loop mode and stops tuning during calibration
+//      - CALCUR rejects degenerate calibration points (equal currents or ADC values)
+//      - CALBIAS restores the bias output when done, and on RFGEN2 restores the drive
 //
 // Coil details for first unit:
 //   - Form 0.5"
@@ -190,7 +198,7 @@ void (*myAnalogWriteFunction)(int) = myAnalogWrite;
 
 #define writeBIAS  myAnalogWriteFunction(Value2Counts(currentBias,&rfgendata.DCbias));
 
-const char   Version[] PROGMEM = "MIPS RF Genrator Version 1.8, Aug 18, 2026";
+const char   Version[] PROGMEM = "MIPS RF Generator Version 1.9, Nov 18, 2026";
 RFgenData   rfgendata;
 
 RFgenData Rev_1_rfgendata = {
@@ -266,9 +274,22 @@ ThreadController control = ThreadController();
 //Threads
 Thread SystemThread = Thread();
 
+// Returns false if the RF level readback can't be trusted, i.e. PWL mode is
+// selected but a table has fewer than 2 points (PWLlookup returns 0). Closed
+// loop control is suspended in this case, otherwise it would drive to MaxDrive.
+bool RFlevelValid(void)
+{
+  if(!rfgendata.UsePWL) return true;
+  if(rfgendata.PWLcal[0].num < 2) return false;
+  #ifndef SINGLEENDED
+  if(rfgendata.PWLcal[1].num < 2) return false;
+  #endif
+  return true;
+}
+
 void Control(void)
 {
-  if((rfgendata.Mode) && (rfgendata.Enable))
+  if((rfgendata.Mode) && (rfgendata.Enable) && RFlevelValid())
   {
     // Here if in closed loop control mode.
     #ifdef SINGLEENDED
@@ -351,8 +372,10 @@ void Update(void)
   }
   else
   {
-    RFvoltageP = PWLlookup(0,GetADCvalue(rfgendata.RFlevelP.Chan,20));
-    RFvoltageN = PWLlookup(1,GetADCvalue(rfgendata.RFlevelN.Chan,20));
+    val = PWLlookup(0,GetADCvalue(rfgendata.RFlevelP.Chan,20));
+    RFvoltageP = (1.0 - FILTER) * RFvoltageP + FILTER * val;
+    val = PWLlookup(1,GetADCvalue(rfgendata.RFlevelN.Chan,20));
+    RFvoltageN = (1.0 - FILTER) * RFvoltageN + FILTER * val;
   }
   #ifdef SINGLEENDED
   RFvoltageN = 0;
@@ -927,11 +950,17 @@ void genPWLcalTable(char *phase)
   char   *res;
   int    brd,ph,i;
   float  Drive;
-  
+  bool   Mode;
+
   sToken = phase;
   if((sToken != "RF+") && (sToken != "RF-")) BADARG;
   if(sToken == "RF+") ph = 0;
   else ph = 1;
+  // Force open loop mode and stop any tuning so the user's drive setting
+  // is not overridden by the control loop during calibration
+  Mode = rfgendata.Mode;
+  rfgendata.Mode = false;
+  Tuning = false;
   // Send the user instructions.
   serial->println("This function will generate a piecewise linear");
   serial->println("calibration table. Set the drive level to reach");
@@ -974,6 +1003,7 @@ void genPWLcalTable(char *phase)
   // Done!
   serial->println("\nData entry complete!");
   rfgendata.Drive = Drive;
+  rfgendata.Mode = Mode;
 }
 
 // This function will use the piecewise linear table to convert the 
@@ -992,9 +1022,15 @@ float PWLlookup(int ph, int adcval)
     if((adcval >= pwl->ADCvalue[i]) && (adcval <= pwl->ADCvalue[i+1])) break;
   }
   if(i == pwl->num-1) i--;
+  // Guard against a zero width segment (duplicate ADC values), this would
+  // divide by zero and return inf/NaN
+  if(pwl->ADCvalue[i+1] == pwl->ADCvalue[i]) return (float)pwl->Value[i];
   // The points at i and i+1 will be used to calculate the output voltage
   // y = y1 + (x-x1) * (y2-y1)/(x2-x1)
-  return (float)pwl->Value[i] + ((float)adcval - (float)pwl->ADCvalue[i]) * ((float)pwl->Value[i+1]-(float)pwl->Value[i])/((float)pwl->ADCvalue[i+1] -(float)pwl->ADCvalue[i]);
+  float v = (float)pwl->Value[i] + ((float)adcval - (float)pwl->ADCvalue[i]) * ((float)pwl->Value[i+1]-(float)pwl->Value[i])/((float)pwl->ADCvalue[i+1] -(float)pwl->ADCvalue[i]);
+  // Extrapolating below the first point can go negative, clamp to 0
+  if(v < 0) v = 0;
+  return v;
 }
 
 void SetRelay(char *rly, char *state)
@@ -1088,11 +1124,17 @@ void calBias(void)
   rfgendata.DCbias.b = (float)C1 - (V1 * rfgendata.DCbias.m);
   serial->print("Slope, "); serial->println(rfgendata.DCbias.m);
   serial->print("Intercept, "); serial->println(rfgendata.DCbias.b);
+  // Restore the bias output to the current bias value using the new calibration,
+  // otherwise the DAC is left at the C2 calibration point.
+  writeBIAS;
   #ifdef RFGEN2
   // Set the drive to 0 and turn on the oscillator
   setDrive(0);
   delay(100);
   si5351.output_enable(SI5351_CLK0, 1);
+  // Restore the drive if the RF is enabled, Update() will not do this because
+  // rfgendata.Drive has not changed
+  if(rfgendata.Enable) setDrive(rfgendata.Drive);
   #endif
   SendACK;
 }
@@ -1116,6 +1158,16 @@ void calCurrent(void)
   // m = (adc1 - adc2) / (cur1 - cur2)
   // b = adc2 - cur2 * m
   rfgendata.Drive = 10;
+  // Reject degenerate points, these would give m = 0 or inf/NaN and break the
+  // current and power readback (Counts2Value divides by m)
+  if((cur1 == cur2) || (adc1 == adc2))
+  {
+    serial->println("Calibration error, the two points must have different currents and ADC values!");
+    serial->println("Calibration not changed.");
+    SetErrorCode(ERR_BADARG);
+    SendNAK;
+    return;
+  }
   rfgendata.DriveI.m = (float)(adc1 - adc2) / (cur1 - cur2);
   rfgendata.DriveI.b = (float)adc2 - cur2 * rfgendata.DriveI.m;
   serial->print("m = "); serial->println(rfgendata.DriveI.m); 
