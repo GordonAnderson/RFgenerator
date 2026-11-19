@@ -38,7 +38,7 @@
 
 extern Si5351 si5351;
 
-// M4 pin assigenments
+// M4 pin assignments
 
 #define   MAXDRIVE 999
 

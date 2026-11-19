@@ -8,7 +8,7 @@
 // Sept 2018, this function was updated to support communicating through the wire twi
 // interface to the ethernet module. This requires a twi 2 rs232 interface to connect the
 // MIPS wire port to the ethernet interface. This is custom hardware and uses a Adafruit Trinket M0
-// to perform the translation. This was done to resolve a MIPS controller disign bug that
+// to perform the translation. This was done to resolve a MIPS controller design bug that
 // did not provide the needed signals at the interface.
 //
 // Notes:
@@ -27,7 +27,7 @@ EConfig eConfig;
 bool EthernetPresent = false;
 
 
-// This function assumes the serial port has been initalized. The command 0x55 0xBB is sent and the
+// This function assumes the serial port has been initialized. The command 0x55 0xBB is sent and the
 // configuration data is read back. True is returned if success else false is returned.
 bool EloadConfig(EConfig *ec, bool report)
 {

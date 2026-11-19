@@ -29,7 +29,7 @@
 // Gordon Anderson
 //
 // The RFgenerator hardware uses an Adafruit ItsyBitsy M4 processor. The RF generator is a standalone
-// RF driver with both USB and eternet interfaces. The system has the following features:
+// RF driver with both USB and ethernet interfaces. The system has the following features:
 // Relay details:
 //  Gen2 has 4 relays
 //    K1,K2 on RF+ coil's side
@@ -45,12 +45,12 @@
 //  3.) External serial port interface, USB virtual com port
 //  4.) RF level lookup table
 //  5.) Gate input, TTL
-//  6.) Asigmnable
+//  6.) Assignable
 //  7.) Power and drive limits
 //
 // Rev 2 RF generator main board updates:
 //  - Uses si5351 PLL
-//  - Has 4 total relays to allow symetrical inductance switching
+//  - Has 4 total relays to allow symmetrical inductance switching
 //  - Bias supply used to control the RF level FET
 //  - Supports DC bias external input or RF common mode drive input
 //  - Software updates:
@@ -83,13 +83,13 @@
 //            SRTIME,time   // Ramp time in mS, 100 maximum
 //            GRTIME
 //            This is the fast off option and quenches the RF my changing the drive freq,
-//            this does add lantency
+//            this does add latency
 //            SFOENA,TRUE | FALSE, frequency
 //            GFOENA
 //            This command will stop the osc and set drive to 0 when gating, adds latency
 //            SQUIET,TRUE | FALSE
 //            GQUIET
-//          Note; when disabled, after ramping is complete, turn off the oscilator and 
+//          Note; when disabled, after ramping is complete, turn off the oscillator and 
 //          return drive to 0 if in quiet mode.
 //          When enabled, turn on osc, turn on drive, set bias value to values when gated off.
 //
@@ -98,7 +98,7 @@
 //      - Calibrate the Bias to voltage at the driver, after the drive voltage control FET
 //      - Calibrate Bias voltage to RF level?
 //      - To define a ramp range we need the start and stop RF levels and we need to map them to
-//        there respective Bias voltages. RF drive voltage must exceed Bias voltage
+//        their respective Bias voltages. RF drive voltage must exceed Bias voltage
 //      - The ramping function in the RF generator
 //        - Set Drive
 //        - Set start Bias
@@ -123,7 +123,7 @@
 //    - Allow changing auto tune frequency limits, done
 //    - Add tune status command, done
 //    - Set BIAS in tune for RFGEN2, done
-//    - Fix gate funtion using gate global variable
+//    - Fix gate function using gate global variable
 //      - Not sure how to use this
 //    - Hardware update
 //      - fix divider on FET gate
@@ -132,7 +132,7 @@
 //
 //  Version history:
 //    Version 1.0, April 25, 2022
-//      - Orginal version
+//      - Original version
 //    Version 1.1, May 5, 2022
 //      - Lowered low freq limit to 400KHz
 //    Version 1.2, April 27, 2023
@@ -149,10 +149,10 @@
 //      - Added compile switch for trigger inverter
 //      - Set DAC to high current mode
 //    Version 1.7, July 19, 2025
-//      - Added support for continous DMA of bias value. Require USEDMA command to enable
+//      - Added support for continuous DMA of bias value. Require USEDMA command to enable
 //    Version 1.8, Aug 18, 2026
 //      - Fixed bugs related to BIAS voltage updating, this bug was due to the 
-//        updates performed for the other firmware varients.
+//        updates performed for the other firmware variants.
 //      - Fixed bug in the USEDMA command, it was not updating the bias value when the command was issued.
 //    Version 1.9, Nov 18, 2026
 //      - Added filtering to the RF level readback in PWL mode
@@ -398,7 +398,7 @@ bool RFonLED(void *)
 {
   // If tuning then flash the LED
   // If RF on turn on the LED
-  // If RF off tuen off the LED
+  // If RF off turn off the LED
   //timer.at(500, RFonLED);
   if(rfgendata.Enable) digitalWrite(RFON,LOW);
   else digitalWrite(RFON,HIGH);
@@ -454,14 +454,14 @@ void bootloader(void)
 
 // Functions supporting Circuit Python file system (CPFS). This is used to save
 // the configuration and calibration data to the SPI flash filesystem.
-// Provides non volitial storage of setup data.
+// Provides non volatile storage of setup data.
 bool FSsetup(void)
 {
   // Init external flash
   if (!flash.begin()) serial->println("Error, failed to initialize flash chip!");
   else
   {
-    serial->println("Flash chip initalized!");
+    serial->println("Flash chip initialized!");
     if(!fatfs.begin(&flash)) serial->println("Failed to mount filesystem!");
     else
     {
@@ -932,7 +932,7 @@ void Debug(int i)
 
 // These functions will generate the calibration table. The user will adjust the 
 // drive to set a desired voltage and then enter the value. Up to ten points
-// be definded. Enter an empty string to terminate data entry. It is assumed 
+// be defined. Enter an empty string to terminate data entry. It is assumed 
 // that the channel has been tuned and is properly connected.
 // channel is 1 through number of channels
 // phase is RF+ or RF-
@@ -1089,10 +1089,10 @@ void calBias(void)
   // Send the user instructions.
   serial->println("This function will generate the calibration");
   serial->println("parameters for the DC bias supply. Measure");
-  serial->println("the DC voltage acress R39.");
+  serial->println("the DC voltage across R39.");
   UserInput((char *)"Press enter to continue...",RFdriveAllowADJ);
 
-  // Turn off the oscilator and set the drive to 100%
+  // Turn off the oscillator and set the drive to 100%
   si5351.output_enable(SI5351_CLK0, 0);
   setDrive(100);
 
@@ -1102,7 +1102,7 @@ void calBias(void)
   // Send the user instructions.
   serial->println("This function will generate the calibration");
   serial->println("parameters for the DC bias supply. Make sure");
-  serial->println("the RF is diabled and measure the DC voltage");
+  serial->println("the RF is disabled and measure the DC voltage");
   serial->println("on the RF+ output.");
   UserInput((char *)"Press enter to continue...",RFdriveAllowADJ);
 
@@ -1180,7 +1180,7 @@ void calCurrent(void)
 // The overall ramp time is defined by the user
 void prepairRamp(void)
 {
-  // Set drive level to support higest ramp level
+  // Set drive level to support highest ramp level
   float maxV = rfgendata.rampStartV;
   if(rfgendata.rampEndV > maxV) maxV = rfgendata.rampEndV;
   rfgendata.Drive = (maxV / 24) * 100 + 5;
@@ -1216,7 +1216,7 @@ void prepairRamp(void)
 
 void prepairRamp2(void)
 {
-  // Set drive level to support higest ramp level
+  // Set drive level to support highest ramp level
   float maxV = rfgendata.rampStartV;
   if(rfgendata.rampEndV > maxV) maxV = rfgendata.rampEndV;
   rfgendata.Drive = (maxV / 24) * 100 + 5;

@@ -10,11 +10,11 @@
 // These defines are set in the platformIO.ini file using build_flags
 // Enable this define to build the RF generator that supports fast ramping
 //#define RFGEN2
-// Enable this define to build the RF generator that is configurated for single ended operation
+// Enable this define to build the RF generator that is configured for single ended operation
 //#define SINGLEENDED
 // Enable this define to build the RF generator that supports an inverted used for the trigger input buffer
 //#define TRIGINVERTED
-// Enable this define if the RF generator is equiped with the RF quence module for fast turn off of RF
+// Enable this define if the RF generator is equipped with the RF quench module for fast turn off of RF
 //#define QUENCH
 
 #include "Hardware.h"

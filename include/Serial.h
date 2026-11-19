@@ -66,7 +66,7 @@ enum PCstates
   PCarg2,     // Looking for int arg2
   PCarg3,     // Looking for int arg3
   PCargStr,   // Looking for string arg
-  PCargLine,  // Looking for fill line, no pasring, sent as string arg 
+  PCargLine,  // Looking for fill line, no parsing, sent as string arg 
   PCend,
   PCna
 };

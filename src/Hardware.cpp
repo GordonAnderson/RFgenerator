@@ -54,7 +54,7 @@ float ReadADCchannel(ADCchan adch)
   return Counts2Value(adc,&adch);
 }
 
-// Adafruit Itsybity M4 Only: Set-up digital pin D7 to 50KHz PWM output
+// Adafruit ItsyBitsy M4 Only: Set-up digital pin D7 to 50KHz PWM output
 // and set to near 100% duty cycle 
 void setupD10pwm()
 {
@@ -67,7 +67,7 @@ void setupD10pwm()
                          //GCLK_GENCTRL_SRC_DPLL0;     // Select 120MHz DPLL clock source
   while (GCLK->SYNCBUSY.bit.GENCTRL7);               // Wait for synchronization 
 
-  GCLK->PCHCTRL[25].reg = GCLK_PCHCTRL_CHEN |        // Enable the TCC0 perhipheral channel
+  GCLK->PCHCTRL[25].reg = GCLK_PCHCTRL_CHEN |        // Enable the TCC0 peripheral channel
                           GCLK_PCHCTRL_GEN_GCLK7;    // Connect generic clock 7 to TCC0
 
   // Enable the peripheral multiplexer on pin D10
@@ -312,16 +312,16 @@ void ProgramFLASH(char * Faddress,char *Fsize)
   SendNAK;
   return;
 TimeoutExit:
-  serial->println("\nFile receive from host timedout!");
+  serial->println("\nFile receive from host timed out!");
   SendNAK;
   return;
 }
 
-// These functions support continous DMA transfer from the variable constantDacValue to
+// These functions support continuous DMA transfer from the variable constantDacValue to
 // The DAC. This code is designed for the Adafruit itsybitsy M4 ARM processor. Configure
-// the DAC resolution before initilizing this feture.
+// the DAC resolution before initializing this feature.
 // Use the following call order:
-//  dma_init(0);    // DMA channel nnumber
+//  dma_init(0);    // DMA channel number
 //  dac_init(0,6);  // DAC channel and clock channel. Note the dma_init function will need
 //                  // to be edited for DAC channel 1.
 

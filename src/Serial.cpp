@@ -54,14 +54,14 @@ Commands  CmdArray[] =   {
   {"RESTORE", CMDfunction, 0, (char *)RestoreSettings},                   // Restore settings
   {"FORMAT", CMDfunction, 0, (char *)FormatFLASH},                        // Format FLASH
   {"DEBUG", CMDfunction, 1, (char *)Debug},                               // Debug function, its function varies
-  {"THREADS", CMDfunction, 0, (char *)ListThreads},                       // List all threads, there IDs, and there last runtimes
+  {"THREADS", CMDfunction, 0, (char *)ListThreads},                       // List all threads, their IDs, and their last runtimes
   {"STHRDENA", CMDfunctionStr, 2, (char *)SetThreadEnable},               // Set thread enable to true or false
   {"BLOAD", CMDfunction, 0, (char *)bootloader},                           // Jump to bootloader
   {"GOTO", CMDfunctionStr, 1, (char *)ProgramGOTO},                       // Go to a user defined hex address
   {"WHERE", CMDfunctionStr, 0, (char *)WhereAmI},                         // Reports the current function location in HEX
   {"ERASEU", CMDfunctionStr, 0, (char *)EraseUpper},                      // Erases the upper half of flash
 // Ethernet commands
-  {"ENTEST", CMDfunction, 0, (char *)Ethernet_test},                      // Tests the eternet adapter connection
+  {"ENTEST", CMDfunction, 0, (char *)Ethernet_test},                      // Tests the ethernet adapter connection
   {"GEIP", CMDfunction, 0, (char *)ReportEIP},                            // Report the ethernet adapter IP address
   {"SEIP", CMDfunctionStr, 1, (char *)SetEIP},                            // Set the ethernet adapter IP address
   {"GESNIP", CMDfunction, 0, (char *)ReportSNEIP},                        // Report the ethernet adapter Subnet IP address
@@ -120,7 +120,7 @@ Commands  CmdArray[] =   {
   {"SRPTRG", CMDfunctionStr, 1, (char *)setRampTrigger},                  // Ramp trigger, OFF | ACTIVE | INACTIVE
   {"GRPTRG", CMDfunction, 0, (char *)getRampTrigger},           
 
-  {"SRPCT", CMDfunctionStr, 1, (char *)setRampChangePoint},               // Ramp time point in mS where a ramp rate change will occure
+  {"SRPCT", CMDfunctionStr, 1, (char *)setRampChangePoint},               // Ramp time point in mS where a ramp rate change will occur
   {"GRPCT", CMDfloat, 0, (char *)&rfgendata.changePoint},
   {"SRPRM", CMDfunctionStr, 1, (char *)setRampMult},                      // Ramp rate multiplier after the change point
   {"GRPRM", CMDfloat, 0, (char *)&rfgendata.rampMult},
@@ -199,7 +199,7 @@ void LoadAltRev(void)
    PORT->Group[PORTA].PINCFG[31].reg = (uint8_t)(PORT_PINCFG_INEN|PORT_PINCFG_PULLEN) ;
    PORT->Group[PORTA].DIRCLR.reg     = (uint32_t)(1<<31) ;
    PORT->Group[PORTA].OUTSET.reg     = (uint32_t)(1<<31) ;
-   // Read the input pin, eexit if high
+   // Read the input pin, exit if high
    for(int i=0;i<100;i++) if((PORT->Group[PORTA].IN.reg & (1ul << 31)) != 0) return;
    // Determine the location of this function, exit if lower than 0x20000
    uint32_t addr = (uint32_t)&LoadAltRev;
@@ -571,7 +571,7 @@ int ProcessCommand(void)
         state = PCargLine;
         break;
       }
-      // If this is a long string read command type then init the vaiable to support saving the
+      // If this is a long string read command type then init the variable to support saving the
       // string directly to the provided pointer and exit. This function must not block
       if (CmdArray[i].Type == CMDlongStr)
       {
@@ -698,7 +698,7 @@ void PutCh(char ch)
   RB_Put(&RB, ch);
 }
 
-// This function lists all the current threads and there current state.
+// This function lists all the current threads and their current state.
 void ListThreads(void)
 {
   int    i = 0;
