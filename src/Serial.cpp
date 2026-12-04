@@ -14,6 +14,7 @@
 #include <Wire.h>
 #include <SPI.h>
 #include "reset.h"
+#include "RFgenScript.h"
 
 extern ThreadController control;
 
@@ -55,7 +56,14 @@ Commands  CmdArray[] =   {
   {"FORMAT", CMDfunction, 0, (char *)FormatFLASH},                        // Format FLASH
   {"DEBUG", CMDfunction, 1, (char *)Debug},                               // Debug function, its function varies
   {"THREADS", CMDfunction, 0, (char *)ListThreads},                       // List all threads, their IDs, and their last runtimes
-  {"STHRDENA", CMDfunctionStr, 2, (char *)SetThreadEnable},               // Set thread enable to true or false
+  {"STHRDENA", CMDfunctionStr, 2, (char *)SetThreadEnable},               // Set thread enable, name, TRUE|FALSE (or 1|0)
+  {"STHRDINT", CMDfunctionStr, 2, (char *)SetThreadInterval},             // Set thread run interval in mS, name, interval (0 to 10000)
+  // The GAACE_Core thread command names, so hosts (the MIPS app's device script dialog) use the
+  // same commands on the RF generator, MIPS and GAACE_Core devices such as the gateway
+  {"STENA", CMDfunctionStr, 2, (char *)SetThreadEnable},                  // Set thread enable, name, TRUE|FALSE (or 1|0). Same as STHRDENA
+  {"GTENA", CMDfunctionStr, 1, (char *)GetThreadEnable},                  // Returns thread enable, TRUE or FALSE, name
+  {"STINT", CMDfunctionStr, 2, (char *)SetThreadInterval},                // Set thread run interval in mS, name, interval (0 to 10000). Same as STHRDINT
+  {"GTINT", CMDfunctionStr, 1, (char *)GetThreadInterval},                // Returns thread run interval in mS, name
   {"BLOAD", CMDfunction, 0, (char *)bootloader},                           // Jump to bootloader
   {"GOTO", CMDfunctionStr, 1, (char *)ProgramGOTO},                       // Go to a user defined hex address
   {"WHERE", CMDfunctionStr, 0, (char *)WhereAmI},                         // Reports the current function location in HEX
@@ -138,6 +146,23 @@ Commands  CmdArray[] =   {
   {"CALBIAS", CMDfunction, 0, (char *)calBias},                           // Calibrate bias DC supply
   {"CALRFL", CMDfunctionStr, 1, (char *)genPWLcalTable},                  // Calibrate RF level table, RF+ or RF-
   {"CALCUR", CMDfunction, 0, (char *)calCurrent},                         // Calibrate the current sensor
+// Scripting, see RFGEN_SCRIPTING_PLAN.md. Scripts are compiled on the PC with gsc.py. A slot's memory
+// is allocated when a script is loaded into it, SCRIPTFREE releases it. Start, stop and timing use
+// the thread commands: STENA,Script0,TRUE and STINT,Script0,mS.
+// When adding a command, check whether scripts must be denied it (deniedCmds in RFgenScript.cpp).
+  {"SCRIPTLOAD",    CMDfunctionLine, 0, (char *)cmdScriptLoad},          // Load a compiled script, slot,hex[,hash]. The slot is left stopped
+  {"SCRIPTAPPEND",  CMDfunctionLine, 0, (char *)cmdScriptAppend},        // Write part of a script, slot,offset,hex. Finish with SCRIPTCOMMIT
+  {"SCRIPTCOMMIT",  CMDfunctionLine, 0, (char *)cmdScriptCommit},        // Finish a script sent with SCRIPTAPPEND, slot,total bytes[,hash]
+  {"GSCRIPTLIMITS", CMDfunction,     0, (char *)cmdScriptLimits},        // Returns slots,max bytes per slot,stack size,variables,max syscalls
+  {"GSYSCALLS",     CMDfunction,     0, (char *)cmdSyscalls},            // Returns count,hash then index,name,argc,int|float per syscall
+  {"GSCRIPTST",     CMDfunction,     1, (char *)cmdScriptStatus},        // Returns a slot's loaded (TRUE|FALSE),last VM status (1 = finished OK)
+  {"GSCRIPTVAR",    CMDfunction,     2, (char *)cmdScriptVar},           // Returns a script variable as int,float, slot,variable
+  {"GSCRIPTERR",    CMDfunction,     1, (char *)cmdScriptErr},           // Returns NAKed command count,last error code,last NAKed command for a slot
+  {"SCRIPTSTOP",    CMDfunction,     0, (char *)cmdScriptStop},          // Stop all scripts
+  {"SCRIPTFREE",    CMDfunction,     1, (char *)cmdScriptFree},          // Stop a slot's script and release its memory, slot
+  {"STRIGSCRIPT",   CMDfunctionStr,  2, (char *)cmdSetTrigScript},       // Run a slot's script on trigger edges, slot,ACTIVE|INACTIVE|BOTH|OFF. Arm with STENA
+  {"GTRIGSCRIPT",   CMDfunction,     0, (char *)cmdGetTrigScript},       // Returns trigger script slot,mode,edges,missed
+  {"GFREEMEM",      CMDfunction,     0, (char *)cmdFreeMem},             // Returns the free RAM in bytes
 // End of table marker
   {0},
 };
@@ -720,25 +745,60 @@ void ListThreads(void)
   }
 }
 
+// STHRDENA / STENA,name,TRUE|FALSE: enables or disables a thread, identified by name. Accepts
+// TRUE or FALSE in any case, or 1 or 0, as GAACE_Core's STENA does.
 void SetThreadEnable(char *name, char *state)
 {
   Thread *t;
+  bool   ena;
 
-  if ((strcmp(state, "TRUE") !=0) && (strcmp(state, "FALSE") != 0))
-  {
-    SetErrorCode(ERR_BADARG);
-    SendNAK;
-    return;
-  }
+  if ((strcasecmp(state, "TRUE") == 0) || (strcmp(state, "1") == 0)) ena = true;
+  else if ((strcasecmp(state, "FALSE") == 0) || (strcmp(state, "0") == 0)) ena = false;
+  else BADARG;
   // Find thread by name
   t = control.get(name);
-  if (t == NULL)
-  {
-    SetErrorCode(ERR_BADARG);
-    SendNAK;
-    return;
-  }
+  if (t == NULL) BADARG;
+  SendACK;
+  t->enabled = ena;
+}
+
+// STHRDINT / STINT,name,mS: sets a thread's run interval, 0 to 10000 mS
+void SetThreadInterval(char *name, char *interval)
+{
+  String token = interval;
+  int    i = token.toInt();
+  Thread *t;
+
+  if ((i < 0) || (i > 10000)) BADARG;
+  t = control.get(name);
+  if (t == NULL) BADARG;
+  SendACK;
+  t->setInterval(i);
+}
+
+// GTENA,name: returns the thread's enable state, TRUE or FALSE
+void GetThreadEnable(char *name)
+{
+  Thread *t = control.get(name);
+  if (t == NULL) BADARG;
   SendACKonly;
-  if (strcmp(state, "TRUE") == 0) t->enabled = true;
-  else t->enabled = false;
+  if (SerialMute) return;
+  serial->println(t->enabled ? "TRUE" : "FALSE");
+}
+
+// GTINT,name: returns the thread's run interval in mS
+void GetThreadInterval(char *name)
+{
+  Thread *t = control.get(name);
+  if (t == NULL) BADARG;
+  SendACKonly;
+  if (SerialMute) return;
+  serial->println(t->getInterval());
+}
+
+// Returns the command table entry for name, or NULL. Used by the script cmd() bridge.
+Commands *FindCommand(const char *name)
+{
+  for (int i = 0; CmdArray[i].Cmd != 0; i++) if (strcmp(name, CmdArray[i].Cmd) == 0) return &CmdArray[i];
+  return NULL;
 }

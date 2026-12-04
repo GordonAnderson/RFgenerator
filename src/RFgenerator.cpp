@@ -21,6 +21,7 @@
 #include <FlashAsEEPROM.h>
 #include <SerialBuffer.h>
 #include "FS7140.h"
+#include "RFgenScript.h"
 
 
 #include "wiring_private.h"
@@ -162,6 +163,23 @@
 //      - CALRFL forces open loop mode and stops tuning during calibration
 //      - CALCUR rejects degenerate calibration points (equal currents or ADC values)
 //      - CALBIAS restores the bias output when done, and on RFGEN2 restores the drive
+//    Version 1.10, Dec 4, 2026
+//      - Added GAACE_Script scripting, see RFGEN_SCRIPTING_PLAN.md and src/RFgenScript.cpp
+//        - 2 script slots, threads Script0 and Script1, memory allocated on first load
+//        - Commands SCRIPTLOAD, SCRIPTAPPEND, SCRIPTCOMMIT, GSCRIPTLIMITS, GSYSCALLS, GSCRIPTST,
+//          GSCRIPTVAR, GSCRIPTERR, SCRIPTSTOP, SCRIPTFREE, GFREEMEM
+//        - cmd()/cmdf() run RF generator commands from a script, with a deny list for commands
+//          that block, wait for input, reset, write flash or change the host connection
+//        - 14 syscalls: millis, rf_vp, rf_vn, drive_v, drive_i, power, get_drive, set_drive,
+//          set_bias, rf_enabled, trig_read, print_int, print_float, trig_active
+//        - set_drive writes the drive output immediately when RF is on, for fast drive ramps
+//        - STRIGSCRIPT / GTRIGSCRIPT: run one slot's script on trigger input edges, ACTIVE,
+//          INACTIVE or BOTH. Gate mode and the script share one trigger interrupt handler
+//        - Scripts are held in RAM only, no save, restore or autorun yet
+//      - Added thread commands STHRDINT, STENA, GTENA, STINT, GTINT. STHRDENA and STENA accept
+//        1/0 and reply with a full ACK
+//      - Fixed executeRamp (RFGEN2), it returned with interrupts disabled for a single stage ramp
+//      - Added scripts/drive_ramp.gs, a trigger started RF drive ramp
 //
 // Coil details for first unit:
 //   - Form 0.5"
@@ -198,7 +216,7 @@ void (*myAnalogWriteFunction)(int) = myAnalogWrite;
 
 #define writeBIAS  myAnalogWriteFunction(Value2Counts(currentBias,&rfgendata.DCbias));
 
-const char   Version[] PROGMEM = "MIPS RF Generator Version 1.9, Nov 18, 2026";
+const char   Version[] PROGMEM = "MIPS RF Generator Version 1.10, Dec 4, 2026";
 RFgenData   rfgendata;
 
 RFgenData Rev_1_rfgendata = {
@@ -622,11 +640,15 @@ void setup()
   writeBIAS;
   delay(4000);
   Ethernet_init();
+  ScriptInit();
 }
 
 // This function process all the serial IO and commands
 void ProcessSerial(bool scan)
 {
+  // A script command is running, it owns serial (the capture stream). Host input waits in the
+  // UART and USB buffers until it is finished.
+  if (ScriptCmdActive()) return;
   // Put serial received characters in the input ring buffer
   if (Serial.available() > 0)
   {
@@ -807,6 +829,7 @@ void loop()
   
   ProcessSerial();
   control.run();
+  ScriptTask();       // Run the scripts that are due, only here at the top of the main loop
   timer.tick();
 
   if(now != millis())
@@ -1236,7 +1259,11 @@ void executeRamp(void)
     currentBias += rampStepSize;
     writeBIAS;
   }
-  if(rampLoops2<=0) return;
+  if(rampLoops2<=0)
+  {
+    interrupts();     // Single stage ramp, interrupts must be re-enabled here too
+    return;
+  }
   for(int i=0;i<rampLoops2;i++)
   {
     currentBias += rampStepSize2;
@@ -1336,31 +1363,55 @@ void trigFast_isr(void)
   digitalWrite(STATUS_LT,HIGH);
 }
 
+// The trigger input has one interrupt handler, trig_isr, shared by gate mode (STRIG,GATE) and the
+// trigger started script (STRIGSCRIPT). The gate handler runs first so its timing is unchanged.
+static void (*gateIsr)(void) = NULL;    // The gate handler while STRIG is GATE, NULL when OFF
+
+static void trig_isr(void)
+{
+  if(!ScriptTriggerOn())
+  {
+    if(gateIsr != NULL) gateIsr();
+    return;
+  }
+  // Read the pin before the gate handler, a ramp can take mS and the input may change meanwhile
+  int pin = digitalRead(TRIG);
+  if(gateIsr != NULL) gateIsr();
+  ScriptTriggerEdge(((pin == LOW) && (rfgendata.triggerLevel == ACTIVE_HIGH)) || ((pin == HIGH) && (rfgendata.triggerLevel == ACTIVE_LOW)));
+}
+
+// Attaches the trigger interrupt if gate mode or a trigger started script needs it, detaches it
+// otherwise. Called when either changes.
+void updateTrigInterrupt(void)
+{
+  if((gateIsr != NULL) || ScriptTriggerOn()) attachInterrupt(digitalPinToInterrupt(TRIG), trig_isr, CHANGE);
+  else detachInterrupt(digitalPinToInterrupt(TRIG));
+}
+
 // External trigger options, OFF | GATE
-// In GATE mode: 
+// In GATE mode:
 //              - When gate is active BIAS is set to user defined value
 //              - When gate is inactive BIAS is set to 0
-void setTrigger(char *val) 
+void setTrigger(char *val)
 {
   String token = val;
-  if(token == "OFF") 
+  if(token == "OFF")
   {
     rfgendata.tiggerOptions = TRIG_OFF;
-    detachInterrupt(digitalPinToInterrupt(TRIG));
+    gateIsr = NULL;
+    updateTrigInterrupt();
     digitalWrite(RFDISABLE,LOW);
     currentBias = rfgendata.Bias;
   }
-  else if(token == "GATE") 
+  else if(token == "GATE")
   {
     rfgendata.tiggerOptions = TRIG_GATE;
-    #ifdef RFGEN2
-    attachInterrupt(digitalPinToInterrupt(TRIG), trigRamp_isr, CHANGE);
+    #if defined(QUENCH) || !defined(RFGEN2)
+    gateIsr = trigFast_isr;
     #else
-    attachInterrupt(digitalPinToInterrupt(TRIG), trigFast_isr, CHANGE);
+    gateIsr = trigRamp_isr;
     #endif
-    #ifdef QUENCH
-    attachInterrupt(digitalPinToInterrupt(TRIG), trigFast_isr, CHANGE);
-    #endif
+    updateTrigInterrupt();
   }
   else BADARG;
   SendACK;

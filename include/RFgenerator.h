@@ -151,6 +151,7 @@ void setRampChangePoint(char *val);
 void setRampMult(char *val);
 #endif
 void setTrigger(char *val);
+void updateTrigInterrupt(void);
 void getTrigger(void);
 void setTriggerLevel(char *val);
 void getTriggerLevel(void);
