@@ -40,7 +40,9 @@ extern Si5351 si5351;
 
 // M4 pin assignments
 
-#define   MAXDRIVE 999
+// Drive PWM steps per period, TCC0 PER = PWM_STEPS - 1. 120 MHz / 2400 = 50 kHz.
+// Counts 0 to PWM_STEPS give 0 to 100% duty cycle.
+#define   PWM_STEPS 2400
 
 typedef struct
 {

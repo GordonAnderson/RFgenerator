@@ -189,6 +189,17 @@
 //        - Commands SFRENA, GFRENA, SFRSD, GFRSD, SFRED, GFRED, SFRTM, GFRTM, SFRRATE, GFRRATE,
 //          SFRTRG, GFRTRG, TFR, GFRRUN
 //        - Settings are held in RAM only, not saved
+//    Version 1.12, Dec 5, 2026
+//      - Fixed the drive % scaling. The drive PWM period was 601 counts but drive % was scaled to
+//        999 counts, so the output reached 100% duty cycle at a setting of about 60% and a setting
+//        of X% gave about 1.66 * X% duty cycle. Drive % now gives that duty cycle, 0 to 100%.
+//      - Increased the drive PWM resolution from 601 to 2400 steps (0.042%), TCC0 now clocked at
+//        120MHz, PWM stays at 50kHz. Applies to SDRV, closed loop control, scripts and the fast ramp.
+//      - The drive PWM output now starts at 0% at power up, it was briefly 100%
+//      - FIELD UPDATE NOTE: drive % settings from earlier versions give a lower output with this
+//        version. To get the same output multiply old values by 1.664 (old values of about 60% and
+//        above were all 100%). Check saved Drive (SDRV) and MaxDrive (SMDRV), the closed loop
+//        gain, fast ramp start and end levels, and set_drive() values in scripts.
 //
 // Coil details for first unit:
 //   - Form 0.5"
@@ -225,7 +236,7 @@ void (*myAnalogWriteFunction)(int) = myAnalogWrite;
 
 #define writeBIAS  myAnalogWriteFunction(Value2Counts(currentBias,&rfgendata.DCbias));
 
-const char   Version[] PROGMEM = "MIPS RF Generator Version 1.11, Dec 5, 2026";
+const char   Version[] PROGMEM = "MIPS RF Generator Version 1.12, Dec 5, 2026";
 RFgenData   rfgendata;
 
 RFgenData Rev_1_rfgendata = {

@@ -54,17 +54,15 @@ float ReadADCchannel(ADCchan adch)
   return Counts2Value(adc,&adch);
 }
 
-// Adafruit ItsyBitsy M4 Only: Set-up digital pin D7 to 50KHz PWM output
-// and set to near 100% duty cycle 
+// Adafruit ItsyBitsy M4 Only: Set-up digital pin D10 to 50KHz PWM output
+// with PWM_STEPS resolution, starts at 0% duty cycle
 void setupD10pwm()
 {
   // Set up the generic clock (GCLK7) to clock timer TCC0
-  GCLK->GENCTRL[7].reg = GCLK_GENCTRL_DIV(4) |       // Divide the 48MHz clock source by divisor 3: 100MHz/2 = 50MHz
+  GCLK->GENCTRL[7].reg = GCLK_GENCTRL_DIV(1) |       // No divide, 120MHz
                          GCLK_GENCTRL_IDC |          // Set the duty cycle to 50/50 HIGH/LOW
                          GCLK_GENCTRL_GENEN |        // Enable GCLK7
-                         //GCLK_GENCTRL_SRC_DFLL;      // Select 48MHz DFLL clock source
-                         GCLK_GENCTRL_SRC_DPLL0;     // Select 100MHz DPLL clock source
-                         //GCLK_GENCTRL_SRC_DPLL0;     // Select 120MHz DPLL clock source
+                         GCLK_GENCTRL_SRC_DPLL0;     // Select 120MHz DPLL clock source
   while (GCLK->SYNCBUSY.bit.GENCTRL7);               // Wait for synchronization 
 
   GCLK->PCHCTRL[25].reg = GCLK_PCHCTRL_CHEN |        // Enable the TCC0 peripheral channel
@@ -76,28 +74,27 @@ void setupD10pwm()
   // Set the D10 (PORT_PA20) peripheral multiplexer to peripheral (even port number) E(6): TCC0, Channel 0, 6 = group G
   PORT->Group[g_APinDescription[10].ulPort].PMUX[g_APinDescription[10].ulPin >> 1].reg |= PORT_PMUX_PMUXE(6);
  
-  TCC0->CTRLA.reg = TC_CTRLA_PRESCALER_DIV1 |        // Set prescaler to 16, 50MHz/1 = 50MHz
+  TCC0->CTRLA.reg = TC_CTRLA_PRESCALER_DIV1 |        // No prescale, 120MHz
                     TC_CTRLA_PRESCSYNC_PRESC;        // Set the reset/reload to trigger on prescaler clock                 
 
   TCC0->WAVE.reg = TC_WAVE_WAVEGEN_NPWM;             // Set-up TCC0 timer for Normal (single slope) PWM mode (NPWM)
   while (TCC0->SYNCBUSY.bit.WAVE)                    // Wait for synchronization
  
-//  TCC0->PER.reg = 999;                               // Set-up the PER (period) register 50KHz PWM
-  TCC0->PER.reg = 600;                               // Set-up the PER (period) register 50KHz PWM
+  TCC0->PER.reg = PWM_STEPS - 1;                     // Set-up the PER (period) register 50KHz PWM
   while (TCC0->SYNCBUSY.bit.PER);                    // Wait for synchronization
  
-  TCC0->CC[0].reg = 740;                             // close to 100%
+  TCC0->CC[0].reg = 0;                               // 0%
   while (TCC0->SYNCBUSY.bit.CC0);                    // Wait for synchronization
 
   TCC0->CTRLA.bit.ENABLE = 1;                        // Enable timer TCC0
   while (TCC0->SYNCBUSY.bit.ENABLE);                 // Wait for synchronization
 }
 
-// Set PWM to 0 to 999
+// Set PWM to 0 to PWM_STEPS, 0 to 100%
 void setD10pwm(int value)
 { 
   if(value < 0) value = 0;
-  if(value > 999) value = 999;
+  if(value > PWM_STEPS) value = PWM_STEPS;
   TCC0->CCBUF[0].reg = value;
 }
 
@@ -150,18 +147,12 @@ void setFrequency(int value)
   #endif
 }
 
-// Converts a drive level, 0 to 100%, to PWM counts, 0 to MAXDRIVE-1
+// Converts a drive level, 0 to 100%, to PWM counts, 0 to PWM_STEPS
 int driveCounts(float percent)
 {
-  int value;
-  
   if(percent < 0.0)   percent = 0.0;
   if(percent > 100.0) percent = 100.0;
-  percent = 100 - percent;
-  value = (MAXDRIVE * (100.0 - percent)) / 100.0;
-  if(value >= MAXDRIVE) value = MAXDRIVE - 1;
-  if(value < 0) value = 0;
-  return value;
+  return (int)((PWM_STEPS * percent) / 100.0 + 0.5);
 }
 
 // Set drive to 0 to 100%

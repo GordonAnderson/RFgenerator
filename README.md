@@ -101,8 +101,26 @@ platformio.ini  Build configuration
 ## Version history
 
 See the header comment in [src/RFgenerator.cpp](src/RFgenerator.cpp) for the
-full design log. Latest released version: **1.7** (July 19, 2025) — added
-continuous DMA output of the bias DAC value (`USEDMA` command).
+full design log. Latest released version: **1.12** (Dec 5, 2026).
+
+### Field update note, version 1.12: drive % scaling changed
+
+Versions before 1.12 scaled drive % wrongly: the drive PWM reached 100% duty
+cycle at a setting of about 60%, and a setting of X% gave about 1.66 × X% output.
+Version 1.12 fixes this (drive % is now the true duty cycle, 0–100%) and raises
+the drive resolution from 601 to 2400 steps.
+
+**Existing drive settings will give a lower output after the update.** To keep
+the same output, multiply old drive % values by **1.664** (any old value of about
+60% or more was already giving 100%). Review:
+
+- Saved drive level (`SDRV`) and max drive (`SMDRV`), then `SAVE`
+- Closed-loop gain, which now acts on the new scale
+- Fast ramp start and end levels (`SFRSD`, `SFRED`)
+- `set_drive()` values in scripts, e.g. `scripts/drive_ramp.gs`
+
+Firmware files are in [firmware/](firmware/); upgrade by sending `BLOAD` and
+copying the `.uf2` file to the USB drive that appears.
 
 ## Known issues
 

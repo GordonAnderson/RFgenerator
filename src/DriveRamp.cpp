@@ -115,7 +115,7 @@ extern "C" void TC3_Handler(void)
   }
   else
   {
-    int32_t p = rDelta * i;      // At most 998 * 200000, fits
+    int32_t p = rDelta * i;      // At most PWM_STEPS * 200000, fits
     c = rStart + ((p >= 0) ? (p + rSteps / 2) : (p - rSteps / 2)) / rSteps;
   }
   outCounts = c;
