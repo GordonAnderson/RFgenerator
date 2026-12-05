@@ -71,6 +71,7 @@ void setupD10pwm();
 void setD10pwm(int value);
 void setFrequency(int);
 void setDrive(float percent);
+int  driveCounts(float percent);
 
 extern uint16_t volatile constantDacValue;
 void dma_init(int dmaCH);

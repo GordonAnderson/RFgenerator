@@ -3,6 +3,71 @@
 Findings from a code review of the firmware. Items are grouped by severity.
 File:line references point at the current source.
 
+## In progress: fast drive ramp (version 1.11, Dec 5, 2026)
+
+A hardware-timed RF drive (PWM) ramp, independent of the main loop and the
+scripting system. Needed because the script-based ramp
+([scripts/drive_ramp.gs](scripts/drive_ramp.gs)) only runs once per main loop
+pass (about 1 mS, up to 3 mS), far too slow for the 4–5 kHz update rate
+required. The scripted ramp stays for lower performance ramps.
+
+Code: [src/DriveRamp.cpp](src/DriveRamp.cpp) and
+[include/DriveRamp.h](include/DriveRamp.h). Timer TC3 (48 MHz GCLK1 / 16 =
+3 MHz) interrupts at the update rate and writes the next PWM value to
+`TCC0->CCBUF`. The trigger interrupt starts a ramp and writes the start level
+directly. Settings are held in RAM only; the decision is not to save them,
+because the host app sets them.
+
+Commands: `SFRENA`/`GFRENA` (mode on/off), `SFRSD`/`GFRSD` (start %),
+`SFRED`/`GFRED` (end %), `SFRTM`/`GFRTM` (duration, 0.1–10000 mS),
+`SFRRATE`/`GFRRATE` (update rate, 100–20000 Hz, default 5000),
+`SFRTRG`/`GFRTRG` (`OFF|ACTIVE|INACTIVE` trigger edge), `TFR` (software
+trigger), `GFRRUN` (TRUE while running).
+
+Behavior: the output holds the end level after a ramp (change to return to
+start if wanted). A trigger during a ramp restarts it. While the mode is on,
+`SDRV`, closed loop control and script `set_drive()` don't change the output.
+Levels are limited to `SMDRV`. Power over `SMPWR` stops the ramp and outputs
+the lower of start/end.
+
+- [x] Firmware written; default and `-DRFGEN2` builds compile clean
+- [ ] Bench test: scope D10 (drive PWM) and the trigger input. Check the
+  trigger-to-start latency, the step spacing at 5 kHz, the end level timing,
+  retrigger, `TFR`, RF off/on during a ramp, and `SFRENA,FALSE` restoring the
+  `SDRV` level
+- [ ] Update the MIPS host app control panel to use the `SFR*`/`TFR` commands
+- [ ] Field firmware update (see below)
+- [ ] Note: drive resolution is about 10 counts per %, so a 0→20 % ramp has
+  ~200 distinct levels; at 5 kHz × 50 mS (250 steps) some steps repeat. Also
+  see the PWM period bug below: drive above ~60 % saturates.
+
+### Field firmware update procedure
+
+1. Make the UF2 file. PlatformIO only builds
+   `.pio/build/adafruit_itsybitsy_m4/firmware.bin`. Convert it with
+   `uf2conv.py` from https://github.com/microsoft/uf2 (`utils/uf2conv.py`, not
+   installed locally yet):
+   `python3 uf2conv.py -c -b 0x4000 -f 0x55114460 -o RFgenerator_1.11.uf2 .pio/build/adafruit_itsybitsy_m4/firmware.bin`
+   (0x4000 = application start after the 16 KB bootloader, 0x55114460 =
+   SAMD51 family ID).
+2. **Back up the settings first. The update wipes the settings saved with
+   `SAVE`, including the calibration.** `FlashStorage` keeps them in a block
+   inside the firmware image (currently 0x16000), so the new image overwrites
+   it with zeros and the board falls back to the built-in defaults
+   (`Rev_1_rfgendata`). Before updating send `SAVEF` (settings) and `SAVECAL`
+   (calibration). Both write to the SPI flash chip, which the update doesn't
+   touch. Check that each replies with a byte count, not an error.
+3. `BLOAD` puts the board in the UF2 bootloader. It shows up as a USB drive
+   (normally `ITSYM4BOOT`). Copy the `.uf2` file onto it; the board writes it
+   and reboots. Double-tapping reset also enters the bootloader.
+4. After the update send `LOADF`, `LOADCAL`, then `SAVE`. `LOADF` checks the
+   settings size; it works here because `RFgenData` didn't change in 1.11.
+5. `GVER` should report version 1.11.
+
+- [ ] Possible improvement: have `setup()` load `default.dat` from the SPI
+  flash automatically when the internal settings fail the signature check,
+  so a field update never silently falls back to defaults.
+
 ## Functional bugs
 
 - [ ] **PWM duty-cycle register can exceed the PWM period, saturating drive

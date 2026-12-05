@@ -15,6 +15,7 @@
 #include <SPI.h>
 #include "reset.h"
 #include "RFgenScript.h"
+#include "DriveRamp.h"
 
 extern ThreadController control;
 
@@ -138,6 +139,21 @@ Commands  CmdArray[] =   {
   {"GTRIG", CMDfunction, 0, (char *)getTrigger},
   {"STRGL", CMDfunctionStr, 1, (char *)setTriggerLevel},                  // Trigger active level, HIGH | LOW
   {"GTRGL", CMDfunction, 0, (char *)getTriggerLevel},
+// Fast drive ramp, see DriveRamp.cpp
+  {"SFRENA",  CMDfunctionStr, 1, (char *)setDriveRampEnable},            // Fast drive ramp mode, TRUE | FALSE. While TRUE the ramp owns the drive
+  {"GFRENA",  CMDfunction,    0, (char *)getDriveRampEnable},
+  {"SFRSD",   CMDfunctionStr, 1, (char *)setDriveRampStart},             // Ramp start drive level, 0 to 100 %
+  {"GFRSD",   CMDfunction,    0, (char *)getDriveRampStart},
+  {"SFRED",   CMDfunctionStr, 1, (char *)setDriveRampEnd},               // Ramp end drive level, 0 to 100 %
+  {"GFRED",   CMDfunction,    0, (char *)getDriveRampEnd},
+  {"SFRTM",   CMDfunctionStr, 1, (char *)setDriveRampTime},              // Ramp duration, 0.1 to 10000 mS
+  {"GFRTM",   CMDfunction,    0, (char *)getDriveRampTime},
+  {"SFRRATE", CMDfunctionStr, 1, (char *)setDriveRampRate},              // Ramp update rate, 100 to 20000 Hz
+  {"GFRRATE", CMDfunction,    0, (char *)getDriveRampRate},
+  {"SFRTRG",  CMDfunctionStr, 1, (char *)setDriveRampTrigger},           // Trigger input edge that starts a ramp, OFF | ACTIVE | INACTIVE
+  {"GFRTRG",  CMDfunction,    0, (char *)getDriveRampTrigger},
+  {"TFR",     CMDfunction,    0, (char *)triggerDriveRamp},              // Start a ramp now (software trigger)
+  {"GFRRUN",  CMDfunction,    0, (char *)getDriveRampRunning},           // TRUE while a ramp is running
 // Misc controls
   {"SGATE", CMDbool, 1, (char *)&rfgendata.Gate},                          // Gate, TRUE | FALSE
   {"GGATE", CMDbool, 0, (char *)&rfgendata.Gate},

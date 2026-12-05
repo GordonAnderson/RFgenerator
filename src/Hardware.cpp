@@ -150,8 +150,8 @@ void setFrequency(int value)
   #endif
 }
 
-// Set drive to 0 to 100%
-void setDrive(float percent)
+// Converts a drive level, 0 to 100%, to PWM counts, 0 to MAXDRIVE-1
+int driveCounts(float percent)
 {
   int value;
   
@@ -159,14 +159,15 @@ void setDrive(float percent)
   if(percent > 100.0) percent = 100.0;
   percent = 100 - percent;
   value = (MAXDRIVE * (100.0 - percent)) / 100.0;
-  if(value >= MAXDRIVE)
-  {
-    value = MAXDRIVE - 1;
-    setD10pwm(value);
-    return;
-  }
+  if(value >= MAXDRIVE) value = MAXDRIVE - 1;
   if(value < 0) value = 0;
-  setD10pwm(value);
+  return value;
+}
+
+// Set drive to 0 to 100%
+void setDrive(float percent)
+{
+  setD10pwm(driveCounts(percent));
 }
 
 void ComputeCRCbyte(byte *crc, byte by)

@@ -22,6 +22,7 @@
 #include <SerialBuffer.h>
 #include "FS7140.h"
 #include "RFgenScript.h"
+#include "DriveRamp.h"
 
 
 #include "wiring_private.h"
@@ -180,6 +181,14 @@
 //        1/0 and reply with a full ACK
 //      - Fixed executeRamp (RFGEN2), it returned with interrupts disabled for a single stage ramp
 //      - Added scripts/drive_ramp.gs, a trigger started RF drive ramp
+//    Version 1.11, Dec 5, 2026
+//      - Added the fast drive ramp, see src/DriveRamp.cpp. A linear drive (PWM) ramp from a start
+//        to an end level over a set time, updated by timer TC3 at 100 Hz to 20 kHz (default 5 kHz),
+//        independent of the main loop and the scripting system. Started by a trigger input edge or
+//        by command. While enabled it owns the drive output.
+//        - Commands SFRENA, GFRENA, SFRSD, GFRSD, SFRED, GFRED, SFRTM, GFRTM, SFRRATE, GFRRATE,
+//          SFRTRG, GFRTRG, TFR, GFRRUN
+//        - Settings are held in RAM only, not saved
 //
 // Coil details for first unit:
 //   - Form 0.5"
@@ -216,7 +225,7 @@ void (*myAnalogWriteFunction)(int) = myAnalogWrite;
 
 #define writeBIAS  myAnalogWriteFunction(Value2Counts(currentBias,&rfgendata.DCbias));
 
-const char   Version[] PROGMEM = "MIPS RF Generator Version 1.10, Dec 4, 2026";
+const char   Version[] PROGMEM = "MIPS RF Generator Version 1.11, Dec 5, 2026";
 RFgenData   rfgendata;
 
 RFgenData Rev_1_rfgendata = {
@@ -307,6 +316,12 @@ bool RFlevelValid(void)
 
 void Control(void)
 {
+  // In fast drive ramp mode the ramp owns the drive output, only the power limit is checked
+  if(DriveRampOn())
+  {
+    if(Power > rfgendata.MaxPower) DriveRampOverPower();
+    return;
+  }
   if((rfgendata.Mode) && (rfgendata.Enable) && RFlevelValid())
   {
     // Here if in closed loop control mode.
@@ -337,7 +352,8 @@ void Update(void)
     {
       setFrequency(rfgendata.Freq);
       delay(100);
-      setDrive(rfgendata.Drive);
+      if(DriveRampOn()) DriveRampRFon();
+      else setDrive(rfgendata.Drive);
       #ifdef RFGEN2
       currentBias = rfgendata.Bias;
       writeBIAS;
@@ -345,6 +361,7 @@ void Update(void)
     }
     else
     {
+      DriveRampStop();
       setDrive(0);
       delay(100);
       #ifdef RFGEN2
@@ -363,7 +380,7 @@ void Update(void)
   if((state.Drive != rfgendata.Drive) || (state.update))
   {
     state.Drive = rfgendata.Drive;
-    if(rfgendata.Enable) setDrive(rfgendata.Drive);
+    if(rfgendata.Enable && !DriveRampOn()) setDrive(rfgendata.Drive);
   }
   if((state.Setpoint != rfgendata.Setpoint) || (state.update))
   {
@@ -641,6 +658,7 @@ void setup()
   delay(4000);
   Ethernet_init();
   ScriptInit();
+  DriveRampInit();
 }
 
 // This function process all the serial IO and commands
@@ -1363,28 +1381,31 @@ void trigFast_isr(void)
   digitalWrite(STATUS_LT,HIGH);
 }
 
-// The trigger input has one interrupt handler, trig_isr, shared by gate mode (STRIG,GATE) and the
-// trigger started script (STRIGSCRIPT). The gate handler runs first so its timing is unchanged.
+// The trigger input has one interrupt handler, trig_isr, shared by gate mode (STRIG,GATE), the
+// fast drive ramp (SFRTRG) and the trigger started script (STRIGSCRIPT). The gate handler runs
+// first so its timing is unchanged, then the drive ramp, then the script edge count.
 static void (*gateIsr)(void) = NULL;    // The gate handler while STRIG is GATE, NULL when OFF
 
 static void trig_isr(void)
 {
-  if(!ScriptTriggerOn())
+  if(!ScriptTriggerOn() && !DriveRampTriggerOn())
   {
     if(gateIsr != NULL) gateIsr();
     return;
   }
   // Read the pin before the gate handler, a ramp can take mS and the input may change meanwhile
   int pin = digitalRead(TRIG);
+  bool active = ((pin == LOW) && (rfgendata.triggerLevel == ACTIVE_HIGH)) || ((pin == HIGH) && (rfgendata.triggerLevel == ACTIVE_LOW));
   if(gateIsr != NULL) gateIsr();
-  ScriptTriggerEdge(((pin == LOW) && (rfgendata.triggerLevel == ACTIVE_HIGH)) || ((pin == HIGH) && (rfgendata.triggerLevel == ACTIVE_LOW)));
+  DriveRampTriggerEdge(active);
+  ScriptTriggerEdge(active);
 }
 
-// Attaches the trigger interrupt if gate mode or a trigger started script needs it, detaches it
-// otherwise. Called when either changes.
+// Attaches the trigger interrupt if gate mode, the fast drive ramp or a trigger started script
+// needs it, detaches it otherwise. Called when any of them changes.
 void updateTrigInterrupt(void)
 {
-  if((gateIsr != NULL) || ScriptTriggerOn()) attachInterrupt(digitalPinToInterrupt(TRIG), trig_isr, CHANGE);
+  if((gateIsr != NULL) || ScriptTriggerOn() || DriveRampTriggerOn()) attachInterrupt(digitalPinToInterrupt(TRIG), trig_isr, CHANGE);
   else detachInterrupt(digitalPinToInterrupt(TRIG));
 }
 

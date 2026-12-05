@@ -31,6 +31,7 @@
 #include "Serial.h"
 #include "Errors.h"
 #include "RFgenScript.h"
+#include "DriveRamp.h"
 #include "GAACEScript.h"
 
 namespace GS = GAACEScript;
@@ -370,7 +371,7 @@ static int32_t sys_set_drive(int32_t *args, uint8_t argc)
   if ((v < 0) || (v > 100)) { noteNak("set_drive", "", ERR_BADARG); return 0; }
   if (v > rfgendata.MaxDrive) v = rfgendata.MaxDrive;
   rfgendata.Drive = v;
-  if (rfgendata.Enable) setDrive(v);
+  if (rfgendata.Enable && !DriveRampOn()) setDrive(v);   // The fast drive ramp owns the output
   return 1;
 }
 
