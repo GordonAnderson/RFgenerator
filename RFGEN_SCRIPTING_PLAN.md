@@ -7,7 +7,7 @@ ran every 2 ms. Not yet tested on a generator (RF output, Ethernet, gating and r
 
 Added after the plan: a trigger started script. `STRIGSCRIPT,<slot>,ACTIVE|INACTIVE|BOTH|OFF` runs
 one slot once per matching trigger edge (active level per `STRGL`) instead of on its timer; `STENA`
-arms it; `GTRIGSCRIPT` returns `slot,mode,edges,missed`. The trigger interrupt only counts edges (up to
+arms it; `GTRIGSCRIPT` returns `slot,mode,edges,missed,runs,min,avg,max` (latency from edge to script start, µS, cleared by `STRIGSCRIPT`). The trigger interrupt only counts edges (up to
 100 waiting) and `ScriptTask()` runs the script from the main loop. Gate mode and the script share
 one dispatcher interrupt, `trig_isr()`, which calls the gate handler first. Bench tested with a D12 to
 D2 jumper driven by `SGATE`. Not yet tested: gate mode and a trigger script together, and the latency

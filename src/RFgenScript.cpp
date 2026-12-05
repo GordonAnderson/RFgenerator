@@ -72,6 +72,9 @@ public:
 // Trigger started script, set with STRIGSCRIPT,<slot>,<mode>. The trigger interrupt counts edges
 // that match the mode in trigPending; ScriptTask() runs the slot once per counted edge. The slot's
 // timer does not run it while it is the trigger slot. STENA still arms and disarms it.
+// Latency: the interrupt saves micros() for each counted edge, ScriptTask() measures from it to
+// the start of the run for that edge. GTRIGSCRIPT reports the min, average and max, STRIGSCRIPT
+// clears them.
 enum TrigScriptMode { TRIG_SCRIPT_OFF, TRIG_SCRIPT_ACTIVE, TRIG_SCRIPT_INACTIVE, TRIG_SCRIPT_BOTH };
 #define TRIG_MAX_PENDING  100               // Edges waiting to run, more are counted as missed
 
@@ -80,6 +83,13 @@ static volatile int8_t   trigSlot    = 0;
 static volatile uint8_t  trigPending = 0;
 static volatile uint32_t trigEdges   = 0;   // Edges that matched the mode
 static volatile uint32_t trigMissed  = 0;   // Matching edges dropped because TRIG_MAX_PENDING were waiting
+static volatile uint32_t trigTimes[TRIG_MAX_PENDING];   // micros() of each pending edge, oldest at trigTail
+static volatile uint8_t  trigHead    = 0;
+static volatile uint8_t  trigTail    = 0;
+static uint32_t          latRuns     = 0;   // Runs measured
+static uint32_t          latMin      = 0;   // uS
+static uint32_t          latMax      = 0;   // uS
+static uint64_t          latSum      = 0;   // uS
 
 bool ScriptTriggerOn(void) { return trigMode != TRIG_SCRIPT_OFF; }
 
@@ -90,7 +100,12 @@ void ScriptTriggerEdge(bool active)
   if ((m == TRIG_SCRIPT_BOTH) || ((m == TRIG_SCRIPT_ACTIVE) && active) || ((m == TRIG_SCRIPT_INACTIVE) && !active))
   {
     trigEdges++;
-    if (trigPending < TRIG_MAX_PENDING) trigPending++;
+    if (trigPending < TRIG_MAX_PENDING)
+    {
+      trigPending++;
+      trigTimes[trigHead] = micros();
+      trigHead = (trigHead + 1) % TRIG_MAX_PENDING;
+    }
     else trigMissed++;
   }
 }
@@ -506,6 +521,8 @@ void ScriptTask(void)
   // A trigger started script runs once per counted edge, one edge per pass so the main loop keeps
   // running. Edges that arrive while the slot is empty or disarmed are dropped, so arming it later
   // does not replay old edges.
+  bool     trigTimed = false;
+  uint32_t trigTime  = 0;
   if ((trigMode != TRIG_SCRIPT_OFF) && (trigPending > 0))
   {
     ScriptSlot *s = slots[trigSlot];
@@ -513,9 +530,16 @@ void ScriptTask(void)
     if ((s != NULL) && s->loaded && s->enabled && !s->vm.paused)
     {
       trigPending--;
+      trigTime  = trigTimes[trigTail];
+      trigTail  = (trigTail + 1) % TRIG_MAX_PENDING;
+      trigTimed = true;
       s->pending = true;
     }
-    else trigPending = 0;
+    else
+    {
+      trigPending = 0;
+      trigTail    = trigHead;
+    }
     interrupts();
   }
   for (int i = 0; i < SCRIPT_SLOTS; i++)
@@ -525,6 +549,15 @@ void ScriptTask(void)
     s->pending = false;
     if (!s->loaded || !s->enabled) continue;
     curSlot = i;
+    if (trigTimed && (i == trigSlot))
+    {
+      uint32_t lat = micros() - trigTime;
+      if ((latRuns == 0) || (lat < latMin)) latMin = lat;
+      if (lat > latMax) latMax = lat;
+      latSum += lat;
+      latRuns++;
+      trigTimed = false;
+    }
     unsigned long t0 = millis();
     s->vm.pc = 0;
     s->vm.sp = 0;
@@ -792,6 +825,12 @@ void cmdSetTrigScript(char *slotStr, char *modeStr)
   trigPending = 0;
   trigEdges   = 0;
   trigMissed  = 0;
+  trigHead    = 0;
+  trigTail    = 0;
+  latRuns     = 0;
+  latMin      = 0;
+  latMax      = 0;
+  latSum      = 0;
   for (int i = 0; i < SCRIPT_SLOTS; i++)
   {
     if (slots[i] == NULL) continue;
@@ -804,11 +843,15 @@ void cmdSetTrigScript(char *slotStr, char *modeStr)
   SendACK;
 }
 
-// GTRIGSCRIPT, returns <slot>,<mode>,<edges>,<missed>
+// GTRIGSCRIPT, returns <slot>,<mode>,<edges>,<missed>,<runs>,<min>,<avg>,<max>. runs is the number
+// of trigger runs measured, min, avg and max are the latency from the trigger edge to the start of
+// the script run in uS, 0 when nothing has been measured. STRIGSCRIPT clears them.
 void cmdGetTrigScript(void)
 {
-  char buf[48];
-  sprintf(buf, "%d,%s,%lu,%lu", (int)trigSlot, trigModeNames[trigMode], (unsigned long)trigEdges, (unsigned long)trigMissed);
+  char buf[96];
+  uint32_t avg = (latRuns > 0) ? (uint32_t)(latSum / latRuns) : 0;
+  sprintf(buf, "%d,%s,%lu,%lu,%lu,%lu,%lu,%lu", (int)trigSlot, trigModeNames[trigMode], (unsigned long)trigEdges,
+          (unsigned long)trigMissed, (unsigned long)latRuns, (unsigned long)latMin, (unsigned long)avg, (unsigned long)latMax);
   SendACKonly;
   if (!SerialMute) serial->println(buf);
 }

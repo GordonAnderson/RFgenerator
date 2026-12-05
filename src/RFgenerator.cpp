@@ -200,6 +200,9 @@
 //        version. To get the same output multiply old values by 1.664 (old values of about 60% and
 //        above were all 100%). Check saved Drive (SDRV) and MaxDrive (SMDRV), the closed loop
 //        gain, fast ramp start and end levels, and set_drive() values in scripts.
+//      - GTRIGSCRIPT also returns the trigger started script latency, from the trigger edge to the
+//        start of the script run: <slot>,<mode>,<edges>,<missed>,<runs>,<min>,<avg>,<max>, in uS.
+//        STRIGSCRIPT clears it.
 //
 // Coil details for first unit:
 //   - Form 0.5"

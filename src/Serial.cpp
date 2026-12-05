@@ -177,7 +177,7 @@ Commands  CmdArray[] =   {
   {"SCRIPTSTOP",    CMDfunction,     0, (char *)cmdScriptStop},          // Stop all scripts
   {"SCRIPTFREE",    CMDfunction,     1, (char *)cmdScriptFree},          // Stop a slot's script and release its memory, slot
   {"STRIGSCRIPT",   CMDfunctionStr,  2, (char *)cmdSetTrigScript},       // Run a slot's script on trigger edges, slot,ACTIVE|INACTIVE|BOTH|OFF. Arm with STENA
-  {"GTRIGSCRIPT",   CMDfunction,     0, (char *)cmdGetTrigScript},       // Returns trigger script slot,mode,edges,missed
+  {"GTRIGSCRIPT",   CMDfunction,     0, (char *)cmdGetTrigScript},       // Returns trigger script slot,mode,edges,missed,runs,min,avg,max latency uS
   {"GFREEMEM",      CMDfunction,     0, (char *)cmdFreeMem},             // Returns the free RAM in bytes
 // End of table marker
   {0},

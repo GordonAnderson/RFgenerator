@@ -37,19 +37,16 @@ the lower of start/end.
   `SDRV` level
 - [ ] Update the MIPS host app control panel to use the `SFR*`/`TFR` commands
 - [ ] Field firmware update (see below)
-- [ ] Note: drive resolution is about 10 counts per %, so a 0→20 % ramp has
-  ~200 distinct levels; at 5 kHz × 50 mS (250 steps) some steps repeat. Also
-  see the PWM period bug below: drive above ~60 % saturates.
+- [x] Note: drive resolution was about 6 counts per % and drive above ~60 %
+  saturated. Fixed in 1.12: 2400 PWM steps (24 per %), so a 0→20 % ramp has
+  480 distinct levels.
 
 ### Field firmware update procedure
 
-1. Make the UF2 file. PlatformIO only builds
-   `.pio/build/adafruit_itsybitsy_m4/firmware.bin`. Convert it with
-   `uf2conv.py` from https://github.com/microsoft/uf2 (`utils/uf2conv.py`, not
-   installed locally yet):
-   `python3 uf2conv.py -c -b 0x4000 -f 0x55114460 -o RFgenerator_1.11.uf2 .pio/build/adafruit_itsybitsy_m4/firmware.bin`
-   (0x4000 = application start after the 16 KB bootloader, 0x55114460 =
-   SAMD51 family ID).
+1. The UF2 file is made by every build (`generate_uf2.py`, base 0x4000 =
+   application start after the 16 KB bootloader). Versioned copies are in
+   [firmware/](firmware/), e.g. `RFgenerator-v1.12.uf2`; hardware variant
+   builds add the define names, e.g. `RFgenerator-v1.12-RFGEN2.uf2`.
 2. **Back up the settings first. The update wipes the settings saved with
    `SAVE`, including the calibration.** `FlashStorage` keeps them in a block
    inside the firmware image (currently 0x16000), so the new image overwrites
@@ -61,16 +58,74 @@ the lower of start/end.
    (normally `ITSYM4BOOT`). Copy the `.uf2` file onto it; the board writes it
    and reboots. Double-tapping reset also enters the bootloader.
 4. After the update send `LOADF`, `LOADCAL`, then `SAVE`. `LOADF` checks the
-   settings size; it works here because `RFgenData` didn't change in 1.11.
-5. `GVER` should report version 1.11.
+   settings size; it works here because `RFgenData` didn't change in 1.11
+   or 1.12.
+5. `GVER` should report the new version.
+6. Updating from before 1.12: drive % scaling changed, multiply old drive %
+   values by 1.664 to get the same output (see the README field update note).
 
 - [ ] Possible improvement: have `setup()` load `default.dat` from the SPI
   flash automatically when the internal settings fail the signature check,
   so a field update never silently falls back to defaults.
 
+## To measure: trigger started script latency
+
+Reported: a script started by the external trigger seems slow to respond.
+Measure first, then decide if a change is needed.
+
+How it works now: `trig_isr` responds in µS, but `ScriptTriggerEdge()`
+([src/RFgenScript.cpp:86](src/RFgenScript.cpp#L86)) only counts the edge.
+The script runs when `loop()` next reaches `ScriptTask()`, called once per
+pass after `ProcessSerial()` and `control.run()`
+([src/RFgenerator.cpp:859-861](src/RFgenerator.cpp#L859-L861)), and then runs
+in the VM; each `cmd()` goes through the command parser. Latency = the rest
+of the current loop pass + the script's run time.
+
+What makes a loop pass long (estimates, not measured):
+
+- `Update()` (40 Hz thread) reads 4 ADC channels × 20 `analogRead()` each.
+  The Adafruit core enables the ADC, does a dummy and a real conversion and
+  disables it on every call (~25–30 µS), so ~2–3 mS every 25 mS. Main cost.
+- `ProcessSerial()` runs host commands inline: `SAVE` writes flash (tens of
+  mS), calibration routines much longer.
+- `Update()` has `delay(100)` on RF on/off changes
+  ([src/RFgenerator.cpp:365](src/RFgenerator.cpp#L365),
+  [377](src/RFgenerator.cpp#L377)).
+- Polling scripts such as `scripts/drive_ramp.gs` (`STINT,Script0,0` +
+  `trig_active()`) only see an edge between passes and lengthen every pass.
+- Only one pending edge runs per loop pass.
+
+Expected today: typically 0 to ~3 mS, occasionally tens to 100+ mS during
+host commands or RF on/off.
+
+Possible fixes, in order:
+
+- [ ] 1. Measure. Added in 1.12: `GTRIGSCRIPT` returns
+  `slot,mode,edges,missed,runs,min,avg,max`, latency in µS from the trigger
+  edge (`micros()` in the ISR) to the start of the script run. `STRIGSCRIPT`
+  clears it. Doesn't include the script's own run time up to the action it
+  takes; for end to end, scope the trigger input against an output the
+  script sets. Record results here.
+- [ ] 2. Cheap ADC reads (biggest win): leave the ADC enabled and use the
+  SAMD51 hardware averaging (`AVGCTRL`, e.g. 16 samples), or a free-running /
+  DMA channel scan so `Update()` only reads results. ~2–3 mS → <100 µS, and
+  tightens closed loop timing too.
+- [ ] 3. Check trigger edges more often: run the trigger part of
+  `ScriptTask()` both before and after `control.run()`, and let all pending
+  edges run in one pass.
+- [ ] 4. Use `STRIGSCRIPT` in `drive_ramp.gs` instead of polling; for a plain
+  drive ramp the fast ramp (`SFRENA`) already responds in µS.
+- [ ] 5. Optional, more work: run a trigger script from a low priority
+  software interrupt (tens of µS regardless of the main loop), syscalls only,
+  no `cmd()` (the command processor is not interrupt safe). Only if 1–4 are
+  not enough.
+
+After 2 and 3 the latency should be mostly the script's own run time (likely
+a few hundred µS at most), except during long host commands.
+
 ## Functional bugs
 
-- [ ] **PWM duty-cycle register can exceed the PWM period, saturating drive
+- [x] **Fixed in 1.12 (PWM_STEPS = 2400, TCC0 at 120 MHz).** **PWM duty-cycle register can exceed the PWM period, saturating drive
   above ~60%.** [src/Hardware.cpp:86](src/Hardware.cpp#L86) configures
   `TCC0->PER.reg = 600`, but `MAXDRIVE` is `999`
   ([include/Hardware.h:42](include/Hardware.h#L42)) and `setD10pwm()`
@@ -197,7 +252,7 @@ the lower of start/end.
 
 ## Maintainability
 
-- [ ] `setDrive()` flips `percent = 100 - percent` and then computes
+- [x] (Fixed in 1.12) `setDrive()` flips `percent = 100 - percent` and then computes
   `MAXDRIVE * (100 - percent) / 100`, which is algebraically just
   `MAXDRIVE * percent / 100` — the double negation cancels out but makes the
   function read backwards and is an easy trap for a future "fix."
@@ -220,7 +275,7 @@ the lower of start/end.
   apparent reason ([src/FS7140.cpp:42-45](src/FS7140.cpp#L42-L45)) — they're
   fully reassigned before use each call, so `static` only adds confusion
   about lifetime/reentrancy.
-- [ ] The PWM clock-setup comments in `setupD10pwm()`
+- [x] (Fixed in 1.12) The PWM clock-setup comments in `setupD10pwm()`
   ([src/Hardware.cpp:61-67](src/Hardware.cpp#L61-L67)) describe a different
   divider/source ("48MHz...100MHz/2 = 50MHz") than what the code actually
   configures (`DIV(4)` off `DPLL0`), and the resulting PWM frequency with
