@@ -3,7 +3,7 @@
 Findings from a code review of the firmware. Items are grouped by severity.
 File:line references point at the current source.
 
-## In progress: fast drive ramp (version 1.11, Dec 5, 2026)
+## In progress: fast drive ramp (version 1.11, Dec 5, 2026; shapes, delay, standby and startup file 1.13, Dec 11, 2026)
 
 A hardware-timed RF drive (PWM) ramp, independent of the main loop and the
 scripting system. Needed because the script-based ramp
@@ -15,27 +15,46 @@ Code: [src/DriveRamp.cpp](src/DriveRamp.cpp) and
 [include/DriveRamp.h](include/DriveRamp.h). Timer TC3 (48 MHz GCLK1 / 16 =
 3 MHz) interrupts at the update rate and writes the next PWM value to
 `TCC0->CCBUF`. The trigger interrupt starts a ramp and writes the start level
-directly. Settings are held in RAM only; the decision is not to save them,
-because the host app sets them.
+directly. Settings are held in RAM; in 1.13 `SAVERAMP`/`LOADRAMP` save and load
+them in `ramp.txt` on the SPI flash, and the startup file can run `LOADRAMP` at
+power up.
 
 Commands: `SFRENA`/`GFRENA` (mode on/off), `SFRSD`/`GFRSD` (start %),
 `SFRED`/`GFRED` (end %), `SFRTM`/`GFRTM` (duration, 0.1–10000 mS),
 `SFRRATE`/`GFRRATE` (update rate, 100–20000 Hz, default 5000),
 `SFRTRG`/`GFRTRG` (`OFF|ACTIVE|INACTIVE` trigger edge), `TFR` (software
-trigger), `GFRRUN` (TRUE while running).
+trigger), `GFRRUN` (TRUE during the delay and the ramp). Added in 1.13:
+`SFRSHP`/`GFRSHP` (`LINEAR|TABLE`), `SFRTBL`/`GFRTBL` (up to 32 points,
+normalized time 0–1, level 0–100 % of start to end, points at 0 and 1 added
+when missing), `SFRDLY`/`GFRDLY` (trigger delay, 0–10000 mS),
+`SFRSTBY`/`GFRSTBY` (standby %, or `HOLD`), `SAVERAMP`, `LOADRAMP`.
 
-Behavior: the output holds the end level after a ramp (change to return to
-start if wanted). A trigger during a ramp restarts it. While the mode is on,
+Behavior: after the trigger delay the first level is output and the ramp
+runs; its last update outputs the standby level, or holds the end level if
+the standby is `HOLD` (the default). The standby level is also output when the
+mode is enabled and while waiting for a trigger. A trigger during the delay or
+the ramp restarts the delay. While the mode is on,
 `SDRV`, closed loop control and script `set_drive()` don't change the output.
-Levels are limited to `SMDRV`. Power over `SMPWR` stops the ramp and outputs
-the lower of start/end.
+Levels are limited to `SMDRV`. Power over `SMPWR` during the delay or the ramp
+stops it and outputs the lowest of start, end and standby. RF off during a
+ramp stops it; RF on outputs the standby level.
 
 - [x] Firmware written; default and `-DRFGEN2` builds compile clean
 - [ ] Bench test: scope D10 (drive PWM) and the trigger input. Check the
   trigger-to-start latency, the step spacing at 5 kHz, the end level timing,
   retrigger, `TFR`, RF off/on during a ramp, and `SFRENA,FALSE` restoring the
   `SDRV` level
-- [ ] Update the MIPS host app control panel to use the `SFR*`/`TFR` commands
+- [x] 1.13: table shape, delay, standby, `SAVERAMP`/`LOADRAMP` written;
+  default and `-DRFGEN2` builds compile clean. The plan and interpolation
+  math was checked off target: LINEAR output matches the 1.11 code exactly.
+- [ ] Bench test 1.13 on D10: a table with a step and a flat section, points
+  added at 0 and 1, start above end; `SFRDLY` at 0, 5 and 50 mS (50 mS uses
+  more than one timer period) and its accuracy; retrigger during the delay;
+  `SFRSTBY` at enable, ramp end and RF on; over power during the delay; a table
+  change during a ramp (used from the next trigger); `SAVERAMP`, power cycle,
+  `LOADRAMP`; `LOADRAMP` with no file NAKs with error 105
+- [ ] Update the MIPS host app control panel to use the `SFR*`/`TFR` commands,
+  including the table editor, delay, standby and `SAVERAMP`
 - [ ] Field firmware update (see below)
 - [x] Note: drive resolution was about 6 counts per % and drive above ~60 %
   saturated. Fixed in 1.12: 2400 PWM steps (24 per %), so a 0→20 % ramp has
@@ -66,7 +85,32 @@ the lower of start/end.
 
 - [ ] Possible improvement: have `setup()` load `default.dat` from the SPI
   flash automatically when the internal settings fail the signature check,
-  so a field update never silently falls back to defaults.
+  so a field update never silently falls back to defaults. (A startup file
+  line `LOADF` would do it on every power up, but would also undo any
+  setting saved with `SAVE` but not `SAVEF`.)
+
+## In progress: startup file (version 1.13, Dec 11, 2026)
+
+`startup.txt` on the SPI flash holds host commands run at the end of
+`setup()`. Code: [src/Startup.cpp](src/Startup.cpp). Each line runs through
+the command table like a script `cmd()` (`RunCommandLine()` in
+[src/RFgenScript.cpp](src/RFgenScript.cpp)), reply discarded. Commands:
+`STARTUPCLR`, `STARTUPADD,<line>`, `GSTARTUP`, `SSTARTUPENA`/`GSTARTUPENA`
+(`startup.off` flag file), `STARTUPRUN`, `GSTARTUPST`
+(`state,lines,errors,firstErrLine,firstErr`). Holding the front panel button
+at power up skips it; `setup()` then waits for the release so `loop()` does
+not toggle RF.
+
+- [x] Firmware written; default and `-DRFGEN2` builds compile clean
+- [ ] Bench test: `LOADRAMP`/`SFRTRG`/`SFRENA`/`DELAY`/`SENA` startup file runs
+  at power up (`GSTARTUPST` = `RAN,5,0,0,0`); button held at power up gives
+  `SKIPPED` and RF stays off after the release; `SSTARTUPENA,FALSE` gives
+  `OFF`; `STARTUPADD,XYZ` NAKs; a failing line is reported in `firstErrLine`;
+  `SAVEF`/`LOADF` still work
+- [ ] Note: lines are limited to 640 characters, so a script can't be loaded
+  with one `SCRIPTLOAD` line; use `SCRIPTAPPEND` chunks. Raise the limit if
+  scripts need to load at startup.
+- [ ] Note: a stuck front panel button holds the board in `setup()`.
 
 ## To measure: trigger started script latency
 

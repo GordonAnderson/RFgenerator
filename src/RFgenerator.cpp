@@ -204,6 +204,23 @@
 //      - GTRIGSCRIPT also returns the trigger started script latency, from the trigger edge to the
 //        start of the script run: <slot>,<mode>,<edges>,<missed>,<runs>,<min>,<avg>,<max>, in uS.
 //        STRIGSCRIPT clears it.
+//    Version 1.13, Dec 11, 2026
+//      - Fast drive ramp shapes, see src/DriveRamp.cpp. SFRSHP,LINEAR|TABLE; LINEAR is unchanged.
+//        TABLE uses a piecewise linear table of up to 32 points (SFRTBL/GFRTBL), each a normalized
+//        time (0 to 1) and a level relative to the start and end levels (0 to 100 %). Points at
+//        time 0 and 1 are added when not entered. The ramp plan is built in the main loop, the
+//        timer interrupt only does integer math.
+//      - Fast ramp trigger delay, SFRDLY/GFRDLY, 0 to 10000 mS, timed by TC3, for both shapes
+//      - Fast ramp standby level, SFRSTBY/GFRSTBY, output when the mode is enabled, while waiting
+//        for a trigger and at the end of the ramp, or HOLD to hold the end level as before. RF off
+//        during a ramp now returns to the standby level at RF on. The ramp follows SMDRV changes.
+//      - SAVERAMP / LOADRAMP save and load the ramp settings (not SFRENA or SFRTRG) as commands in
+//        ramp.txt on the SPI flash file system
+//      - Startup file, see src/Startup.cpp. startup.txt holds host commands run at the end of
+//        setup(), e.g. LOADRAMP, SFRTRG,ACTIVE, SFRENA,TRUE, SENA,TRUE. Holding the front panel
+//        button at power up skips it. Commands STARTUPCLR, STARTUPADD, GSTARTUP, SSTARTUPENA,
+//        GSTARTUPENA, STARTUPRUN, GSTARTUPST
+//      - FSsetup() mounts the file system once, the messages are unchanged
 //
 // Coil details for first unit:
 //   - Form 0.5"
@@ -240,7 +257,7 @@ void (*myAnalogWriteFunction)(int) = myAnalogWrite;
 
 #define writeBIAS  myAnalogWriteFunction(Value2Counts(currentBias,&rfgendata.DCbias));
 
-const char   Version[] PROGMEM = "MIPS RF Generator Version 1.12, Dec 5, 2026";
+const char   Version[] PROGMEM = "MIPS RF Generator Version 1.13, Dec 11, 2026";
 RFgenData   rfgendata;
 
 RFgenData Rev_1_rfgendata = {
