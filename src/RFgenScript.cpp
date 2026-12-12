@@ -568,37 +568,7 @@ void ScriptTask(void)
 }
 
 // Command line argument readers for the CMDfunctionLine commands. ProcessCommand leaves the comma
-// after the command name in the ring buffer.
-
-// Removes the rest of the command line, through its terminator
-static void flushLine(void)
-{
-  while (true)
-  {
-    char ch = RB_Get(&RB);
-    if ((ch == (char)0xFF) || (ch == '\n') || (ch == ';')) break;
-  }
-  Tptr = 0;
-}
-
-// Reads ",<token>" into buf. False if the comma is missing, the token is empty or too long.
-static bool lineToken(char *buf, int max)
-{
-  if (RB_Next(&RB) != ',') return false;
-  RB_Get(&RB);
-  int n = 0;
-  while (true)
-  {
-    char ch = RB_Next(&RB);
-    if ((ch == (char)0xFF) || (ch == ',') || (ch == '\n') || (ch == ';')) break;
-    RB_Get(&RB);
-    if ((ch == ' ') || (ch == '\t')) continue;
-    if (n >= max - 1) return false;
-    buf[n++] = ch;
-  }
-  buf[n] = 0;
-  return n > 0;
-}
+// after the command name in the ring buffer. flushLine() and lineToken() are in Serial.cpp.
 
 // Reads ",<int>". False if it is missing or not a whole number.
 static bool lineInt(int *v)

@@ -112,6 +112,8 @@ int  RB_Size(Ring_Buffer *);
 char RB_Put(Ring_Buffer *, char);
 char RB_Get(Ring_Buffer *);
 char RB_Next(Ring_Buffer *);
+void flushLine(void);
+bool lineToken(char *buf, int max);
 int  RB_Commands(Ring_Buffer *);
 void PutCh(char ch);
 void Mute(char *cmd);

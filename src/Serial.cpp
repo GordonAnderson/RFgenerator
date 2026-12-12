@@ -142,6 +142,14 @@ Commands  CmdArray[] =   {
 // Fast drive ramp, see DriveRamp.cpp
   {"SFRENA",  CMDfunctionStr, 1, (char *)setDriveRampEnable},            // Fast drive ramp mode, TRUE | FALSE. While TRUE the ramp owns the drive
   {"GFRENA",  CMDfunction,    0, (char *)getDriveRampEnable},
+  {"SFRSHP",  CMDfunctionStr, 1, (char *)setDriveRampShape},             // Ramp shape, LINEAR | TABLE
+  {"GFRSHP",  CMDfunction,    0, (char *)getDriveRampShape},
+  {"SFRTBL",  CMDfunctionLine,0, (char *)setDriveRampTable},             // Shape table, t1,p1,t2,p2,... up to 32 points, t 0 to 1, p 0 to 100 % of start to end
+  {"GFRTBL",  CMDfunction,    0, (char *)getDriveRampTable},
+  {"SFRDLY",  CMDfunctionStr, 1, (char *)setDriveRampDelay},             // Delay from trigger to ramp start, 0 to 10000 mS
+  {"GFRDLY",  CMDfunction,    0, (char *)getDriveRampDelay},
+  {"SFRSTBY", CMDfunctionStr, 1, (char *)setDriveRampStandby},           // Standby drive level, 0 to 100 %, or HOLD to hold the end level
+  {"GFRSTBY", CMDfunction,    0, (char *)getDriveRampStandby},
   {"SFRSD",   CMDfunctionStr, 1, (char *)setDriveRampStart},             // Ramp start drive level, 0 to 100 %
   {"GFRSD",   CMDfunction,    0, (char *)getDriveRampStart},
   {"SFRED",   CMDfunctionStr, 1, (char *)setDriveRampEnd},               // Ramp end drive level, 0 to 100 %
@@ -153,7 +161,7 @@ Commands  CmdArray[] =   {
   {"SFRTRG",  CMDfunctionStr, 1, (char *)setDriveRampTrigger},           // Trigger input edge that starts a ramp, OFF | ACTIVE | INACTIVE
   {"GFRTRG",  CMDfunction,    0, (char *)getDriveRampTrigger},
   {"TFR",     CMDfunction,    0, (char *)triggerDriveRamp},              // Start a ramp now (software trigger)
-  {"GFRRUN",  CMDfunction,    0, (char *)getDriveRampRunning},           // TRUE while a ramp is running
+  {"GFRRUN",  CMDfunction,    0, (char *)getDriveRampRunning},           // TRUE during the trigger delay and the ramp
 // Misc controls
   {"SGATE", CMDbool, 1, (char *)&rfgendata.Gate},                          // Gate, TRUE | FALSE
   {"GGATE", CMDbool, 0, (char *)&rfgendata.Gate},
@@ -732,6 +740,40 @@ char RB_Next(Ring_Buffer *rb)
   ch = rb->Buffer[rb->Head];
   if (ch == '\r') ch = '\n';
   return (ch);
+}
+
+// Command line argument readers for the CMDfunctionLine commands, which read their own arguments
+// from the ring buffer. ProcessCommand leaves the comma after the command name in the ring buffer.
+
+// Removes the rest of the command line, through its terminator
+void flushLine(void)
+{
+  while (true)
+  {
+    char ch = RB_Get(&RB);
+    if ((ch == (char)0xFF) || (ch == '\n') || (ch == ';')) break;
+  }
+  Tptr = 0;
+}
+
+// Reads ",<token>" into buf, spaces removed. False if the comma is missing, the token is empty or
+// too long.
+bool lineToken(char *buf, int max)
+{
+  if (RB_Next(&RB) != ',') return false;
+  RB_Get(&RB);
+  int n = 0;
+  while (true)
+  {
+    char ch = RB_Next(&RB);
+    if ((ch == (char)0xFF) || (ch == ',') || (ch == '\n') || (ch == ';')) break;
+    RB_Get(&RB);
+    if ((ch == ' ') || (ch == '\t')) continue;
+    if (n >= max - 1) return false;
+    buf[n++] = ch;
+  }
+  buf[n] = 0;
+  return n > 0;
 }
 
 void PutCh(char ch)

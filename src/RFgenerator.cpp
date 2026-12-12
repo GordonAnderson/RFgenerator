@@ -333,6 +333,7 @@ void Control(void)
   // In fast drive ramp mode the ramp owns the drive output, only the power limit is checked
   if(DriveRampOn())
   {
+    DriveRampPoll();
     if(Power > rfgendata.MaxPower) DriveRampOverPower();
     return;
   }
