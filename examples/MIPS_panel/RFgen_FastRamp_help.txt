@@ -1,0 +1,95 @@
+RF generator fast drive ramp - example control panel
+
+This panel shows how to set up and test the RF generator's fast drive
+ramp, define a ramp shape with a table, and make the generator start up
+in its operating mode without a computer. It needs RF generator firmware
+version 1.13 or later, and the generator must be named RFgen (its
+default name; to use another name change the Define,SYS line near the top
+of RFgen_FastRamp.cfg).
+
+How the fast ramp works
+  When a trigger arrives (the trigger input, or the Trigger now button)
+  the generator waits for the Delay, then ramps the RF drive from the
+  Start level to the End level over the ramp Time. The drive is updated
+  Rate times per second by a hardware timer, so the timing does not
+  depend on anything else the generator is doing. When the ramp ends the
+  drive goes to the Standby level (or holds the End level if Standby is
+  HOLD). While Ramp mode on is checked the ramp owns the drive output:
+  the Drive setting and closed loop control are not used.
+
+RF generator box
+  RF on        Turns the RF output on or off.
+  Frequency    RF frequency in Hz.
+  Drive        Drive level used when ramp mode is off.
+  Max drive    Upper limit for every drive level, including the ramp.
+  Max power    If the power goes over this the ramp stops and the drive
+               goes to the lowest of the start, end and standby levels.
+  Power        Power readback.
+
+Fast ramp box (type a value and press Enter to send it)
+  Ramp mode on  Hands the drive output to the ramp.
+  Table shape   Checked: the ramp follows the Ramp table. Unchecked: a
+                straight line from Start to End.
+  Start, End    Drive levels at the start and end of the ramp, 0-100 %.
+  Time          Ramp duration, 0.1 to 10000 mS.
+  Rate          Updates per second, 100 to 20000 Hz (default 5000).
+  Delay         Time from the trigger to the ramp start, 0 to 10000 mS.
+  Standby       Drive % output while waiting for a trigger and after the
+                ramp, or HOLD to hold the end level.
+  Trigger       Trigger input edge that starts a ramp: OFF, ACTIVE or
+                INACTIVE.
+  Running       TRUE during the delay and the ramp.
+
+Ramp table box
+  Up to 32 points. Time is 0 to 1 of the ramp Time; Level is 0 to 100 %
+  of the way from the Start level to the End level. So the same shape can
+  be used with any start and end level, and running from a high Start to
+  a low End gives the shape upside down.
+  - Times must not go backwards. Two rows with the same time give an
+    instant step.
+  - If the first point is after time 0 the ramp starts from (0, 0 %); if
+    the last point is before time 1 it ends at (1, 100 %).
+  - Blank rows are skipped.
+  Send table   Checks the table and sends it to the generator, then reads
+               it back and updates the preview. Check Table shape to use it.
+  Read table   Reads the table from the generator.
+  Clear table  Clears the panel table (press Send table to clear it in the
+               generator; an empty table gives a straight line).
+  Example shapes fill the table with a typical shape: S-curve, fast rise
+  and hold, exponential, and step then ramp. Press Send table to use one.
+
+Preview and buttons
+  The plot shows the ramp the generator will run, read from the
+  generator: drive % against time from the trigger, including the delay
+  and the standby level. Right-click the plot for zoom and export.
+  Plot ramp    Redraws the preview (do this after changing settings).
+  Trigger now  Starts a ramp (Ramp mode on and RF on are needed).
+  Save ramp    Saves the ramp settings in the generator (ramp.txt): shape,
+               start, end, time, rate, delay, standby and table.
+  Load ramp    Loads the saved ramp settings.
+
+Startup file box
+  The generator can run a list of commands every time it powers up.
+  Write startup file saves the current ramp and writes a startup file
+  that loads it, sets the trigger edge, and optionally turns ramp mode
+  and RF on:
+      LOADRAMP
+      SFRTRG,<trigger edge>
+      SFRENA,TRUE        (if Ramp mode at power up is checked)
+      DELAY,500          (if RF on at power up is checked)
+      SENA,TRUE          (if RF on at power up is checked)
+  Startup on       Turns the startup file on or off without deleting it.
+  Run startup file Runs it now, to test it without a power cycle.
+  Startup status   Shows the result of the last run.
+  To skip the startup file, hold the front panel button while powering
+  up the generator.
+
+Save settings / Load settings save and load all the values on this panel
+in a file on the computer. After loading, press Send table to send the
+table to the generator.
+
+Notes
+  - Reading an empty table takes about 2 seconds (the generator sends an
+    empty reply and the application waits for more).
+  - The same commands can be sent from any program: see the RF generator
+    README (Fast drive ramp and Startup file sections).
