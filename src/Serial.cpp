@@ -165,6 +165,9 @@ Commands  CmdArray[] =   {
   {"GFRRUN",  CMDfunction,    0, (char *)getDriveRampRunning},           // TRUE during the trigger delay and the ramp
   {"SAVERAMP",CMDfunction,    0, (char *)saveDriveRamp},                 // Save the ramp settings to ramp.txt on the flash file system
   {"LOADRAMP",CMDfunction,    0, (char *)loadDriveRamp},                 // Load the ramp settings from ramp.txt
+#ifdef DRAMP_TEST
+  {"GFROUT",  CMDfunction,    0, (char *)getDriveRampOut},               // Test builds only: state,step,counts,tTrig,tBegin,tEnd
+#endif
 // Startup file, see Startup.cpp
   {"STARTUPCLR",  CMDfunction,     0, (char *)cmdStartupClear},          // Start a new, empty startup.txt
   {"STARTUPADD",  CMDfunctionLine, 0, (char *)cmdStartupAdd},            // Add a command line to startup.txt, the rest of the line as sent

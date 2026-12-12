@@ -121,6 +121,14 @@ static volatile uint8_t rstate    = DRAMP_IDLE;
 static volatile int32_t outCounts = 0;      // PWM counts being output by the ramp
 static int32_t          rStep, rSeg, dlyLeft, maxCounts;
 
+#ifdef DRAMP_TEST
+// Test builds only (-DDRAMP_TEST): micros() at the trigger, the ramp's first level and its end
+static volatile uint32_t tTrig = 0, tBegin = 0, tEnd = 0;
+#define DRAMP_TIME(v) (v) = micros()
+#else
+#define DRAMP_TIME(v)
+#endif
+
 static inline void tcSyncCtrlb(void) { while (TC3->COUNT16.SYNCBUSY.bit.CTRLB); }
 
 static inline void setPeriod(uint16_t cc)
@@ -247,6 +255,7 @@ static void beginRun(const RampPlan *p)
   int32_t c = limitCounts(levelAt(p, 0), maxCounts);
   outCounts = c;
   setD10pwm(c);
+  DRAMP_TIME(tBegin);
   rstate = DRAMP_RUN;
 }
 
@@ -261,6 +270,7 @@ static void startRamp(void)
     planPending = false;
   }
   const RampPlan *p = plan;
+  DRAMP_TIME(tTrig);
   maxCounts = driveCounts(rfgendata.MaxDrive);
   // Restart the timer from 0, the first delay part or the first update is one period from now
   if (p->delay)
@@ -312,6 +322,7 @@ extern "C" void TC3_Handler(void)
     c = p->hold ? p->level[p->n - 1] : p->standby;
     rstate = DRAMP_IDLE;
     stopTimer();
+    DRAMP_TIME(tEnd);
   }
   else c = levelAt(p, i);
   c = limitCounts(c, maxCounts);
@@ -557,6 +568,23 @@ void triggerDriveRamp(void)
 }
 
 void getDriveRampRunning(void) { SendACKonly; if (!SerialMute) serial->println(rstate != DRAMP_IDLE ? "TRUE" : "FALSE"); }
+
+#ifdef DRAMP_TEST
+// GFROUT, test builds only: state,step,outCounts,tTrig,tBegin,tEnd (state 0 idle, 1 delay, 2 run)
+void getDriveRampOut(void)
+{
+  noInterrupts();
+  int32_t  st = rstate, step = rStep, c = outCounts;
+  uint32_t a = tTrig, b = tBegin, e = tEnd;
+  interrupts();
+  SendACKonly;
+  if (SerialMute) return;
+  char buf[80];
+  snprintf(buf, sizeof(buf), "%ld,%ld,%ld,%lu,%lu,%lu", (long)st, (long)step, (long)c,
+           (unsigned long)a, (unsigned long)b, (unsigned long)e);
+  serial->println(buf);
+}
+#endif
 
 // Writes the ramp settings as the commands that set them, for ramp.txt
 static void writeRampSettings(Print *out)

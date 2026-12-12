@@ -47,6 +47,16 @@ ramp stops it; RF on outputs the standby level.
 - [x] 1.13: table shape, delay, standby, `SAVERAMP`/`LOADRAMP` written;
   default and `-DRFGEN2` builds compile clean. The plan and interpolation
   math was checked off target: LINEAR output matches the 1.11 code exactly.
+- [x] 1.13 tested on a bare ItsyBitsy M4 with [tests/hwtest.py](tests/hwtest.py)
+  (test build `-DDRAMP_TEST`, adds `GFROUT`), Dec 11, 2026: 110 of 110 passed.
+  Every sampled level of 13 ramps matched the plan within 1 count; durations
+  within 3–4 µS over 0.5–2 s; trigger to first level 6–7 µS with no delay;
+  delays (5 mS to 1.5 s, multi-period included) read a steady 9–10 µS long
+  (timer register sync and interrupt entry, could be subtracted). Retrigger,
+  plan change during a ramp, `SMDRV`, over power, RF off, `SAVERAMP`/`LOADRAMP`
+  and the startup file at power up all passed. Times are from `micros()` in
+  the interrupts; the PWM duty register is double buffered, so D10 changes at
+  the next 50 kHz period, up to 20 µS later.
 - [ ] Bench test 1.13 on D10: a table with a step and a flat section, points
   added at 0 and 1, start above end; `SFRDLY` at 0, 5 and 50 mS (50 mS uses
   more than one timer period) and its accuracy; retrigger during the delay;
@@ -102,6 +112,9 @@ at power up skips it; `setup()` then waits for the release so `loop()` does
 not toggle RF.
 
 - [x] Firmware written; default and `-DRFGEN2` builds compile clean
+- [x] Startup file commands and power up run tested with
+  [tests/hwtest.py](tests/hwtest.py), see above
+- [ ] Button bypass not tested yet (D11 to GND at power up)
 - [ ] Bench test: `LOADRAMP`/`SFRTRG`/`SFRENA`/`DELAY`/`SENA` startup file runs
   at power up (`GSTARTUPST` = `RAN,5,0,0,0`); button held at power up gives
   `SKIPPED` and RF stays off after the release; `SSTARTUPENA,FALSE` gives

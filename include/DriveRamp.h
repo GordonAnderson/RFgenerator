@@ -47,5 +47,8 @@ void triggerDriveRamp(void);
 void getDriveRampRunning(void);
 void saveDriveRamp(void);
 void loadDriveRamp(void);
+#ifdef DRAMP_TEST
+void getDriveRampOut(void);
+#endif
 
 #endif
