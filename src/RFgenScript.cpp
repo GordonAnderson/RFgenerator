@@ -155,7 +155,7 @@ static const char *const deniedCmds[] =
   // Blocking
   "DELAY",
   // Flash writes (wear if called every tick) and SPI flash file system access
-  "SAVE", "SAVEF", "SAVECAL", "LOADF", "LOADCAL",
+  "SAVE", "SAVEF", "SAVECAL", "LOADF", "LOADCAL", "SAVERAMP", "LOADRAMP",
   // Ethernet adapter configuration and test
   "ENTEST", "SEIP", "SESNIP", "SEPORT", "SEGATE",
   // Host connection behavior, and the long command list
@@ -261,6 +261,24 @@ static int execCommand(Commands *c, const char *argText)
   echoMode   = savedEcho;
   ErrorCode  = savedErr;
   SelectedACKonlyString = savedAck;
+  return err;
+}
+
+// Runs one command line from text, "NAME" or "NAME,arg,...", as if the host had sent it, with the
+// reply discarded. Used by the command files (Startup.cpp), never while a script command runs.
+// Returns 0 if the command was ACKed, else its error code (ERR_BADCMD for an unknown command).
+int RunCommandLine(const char *line)
+{
+  char        name[SCRIPT_TOKEN_LEN];
+  const char *a = strchr(line, ',');
+  size_t      l = a ? (size_t)(a - line) : strlen(line);
+  if ((l == 0) || (l >= sizeof(name))) return ERR_BADCMD;
+  memcpy(name, line, l);
+  name[l] = 0;
+  Commands *c = FindCommand(name);
+  if (c == NULL) return ERR_BADCMD;
+  int err = execCommand(c, a ? a : "");
+  if ((err == 0) && (strchr(capture.buf, 0x15) != NULL)) err = ERR_BADARG;   // NAKed without an error code
   return err;
 }
 

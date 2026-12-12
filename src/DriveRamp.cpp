@@ -35,7 +35,10 @@
 // point) in the main loop, into a second buffer. A running ramp keeps the plan it started with,
 // the new plan is used from the next trigger. The interrupts only do integer math.
 //
-// Settings are held in RAM only, they are not saved with SAVE.
+// Settings are held in RAM, they are not saved with SAVE. SAVERAMP writes them to ramp.txt on the
+// SPI flash file system as the commands that set them (shape, start, end, time, rate, delay,
+// standby and table, not the mode enable or the trigger edge), LOADRAMP runs that file. A startup
+// file can run LOADRAMP to restore the ramp at power up.
 //
 // Commands
 //   SFRENA,TRUE|FALSE   GFRENA     Fast ramp mode enable
@@ -51,12 +54,15 @@
 //   SFRTRG,OFF|ACTIVE|INACTIVE  GFRTRG   Trigger input edge that starts a ramp
 //   TFR                            Start a ramp now (software trigger)
 //   GFRRUN                         TRUE during the delay and the ramp
+//   SAVERAMP                       Save the ramp settings to ramp.txt on the flash file system
+//   LOADRAMP                       Load the ramp settings from ramp.txt
 #include <Arduino.h>
 #include "Hardware.h"
 #include "RFgenerator.h"
 #include "Serial.h"
 #include "Errors.h"
 #include "DriveRamp.h"
+#include "Startup.h"
 
 bool valueUpdate(float *fval, char *cval, float LL, float UL);
 bool valueUpdate(bool *bval, char *cval);
@@ -477,18 +483,24 @@ void setDriveRampTable(void)
   SendACK;
 }
 
+// Prints the table points as entered, t1,p1,t2,p2,...
+static void printTable(Print *out)
+{
+  for (int k = 0; k < tblN; k++)
+  {
+    if (k > 0) out->print(",");
+    out->print(tblT[k], 4);
+    out->print(",");
+    out->print(tblP[k], 2);
+  }
+}
+
 // GFRTBL, the table points as entered, t1,p1,t2,p2,... An empty line if there are none.
 void getDriveRampTable(void)
 {
   SendACKonly;
   if (SerialMute) return;
-  for (int k = 0; k < tblN; k++)
-  {
-    if (k > 0) serial->print(",");
-    serial->print(tblT[k], 4);
-    serial->print(",");
-    serial->print(tblP[k], 2);
-  }
+  printTable(serial);
   serial->println();
 }
 
@@ -545,3 +557,41 @@ void triggerDriveRamp(void)
 }
 
 void getDriveRampRunning(void) { SendACKonly; if (!SerialMute) serial->println(rstate != DRAMP_IDLE ? "TRUE" : "FALSE"); }
+
+// Writes the ramp settings as the commands that set them, for ramp.txt
+static void writeRampSettings(Print *out)
+{
+  out->println("# Fast drive ramp settings, written by SAVERAMP");
+  out->print("SFRSHP,");  out->println(shape == DRAMP_TABLE ? "TABLE" : "LINEAR");
+  out->print("SFRSD,");   out->println(startPct, 3);
+  out->print("SFRED,");   out->println(endPct, 3);
+  out->print("SFRTM,");   out->println(rampMs, 3);
+  out->print("SFRRATE,"); out->println(rampRate);
+  out->print("SFRDLY,");  out->println(delayMs, 3);
+  out->print("SFRSTBY,");
+  if (standbyHold) out->println("HOLD");
+  else out->println(standbyPct, 3);
+  out->print("SFRTBL");
+  if (tblN > 0) out->print(",");
+  printTable(out);
+  out->println();
+}
+
+// SAVERAMP, writes ramp.txt
+void saveDriveRamp(void)
+{
+  int err = WriteCommandFile(DRAMP_FILE, writeRampSettings);
+  if (err != 0) ERR(err);
+  SendACK;
+}
+
+// LOADRAMP, runs ramp.txt. NAKs if the file can't be read or any line in it fails, with the error
+// code of the first failed line; the lines that worked are still applied.
+void loadDriveRamp(void)
+{
+  CmdFileStatus st;
+  int err = RunCommandFile(DRAMP_FILE, &st);
+  if (err != 0) ERR(err);
+  if (st.errors > 0) ERR(st.firstErr);
+  SendACK;
+}

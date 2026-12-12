@@ -162,6 +162,8 @@ Commands  CmdArray[] =   {
   {"GFRTRG",  CMDfunction,    0, (char *)getDriveRampTrigger},
   {"TFR",     CMDfunction,    0, (char *)triggerDriveRamp},              // Start a ramp now (software trigger)
   {"GFRRUN",  CMDfunction,    0, (char *)getDriveRampRunning},           // TRUE during the trigger delay and the ramp
+  {"SAVERAMP",CMDfunction,    0, (char *)saveDriveRamp},                 // Save the ramp settings to ramp.txt on the flash file system
+  {"LOADRAMP",CMDfunction,    0, (char *)loadDriveRamp},                 // Load the ramp settings from ramp.txt
 // Misc controls
   {"SGATE", CMDbool, 1, (char *)&rfgendata.Gate},                          // Gate, TRUE | FALSE
   {"GGATE", CMDbool, 0, (char *)&rfgendata.Gate},

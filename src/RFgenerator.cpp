@@ -505,8 +505,16 @@ void bootloader(void)
 // Functions supporting Circuit Python file system (CPFS). This is used to save
 // the configuration and calibration data to the SPI flash filesystem.
 // Provides non volatile storage of setup data.
+static bool fsMounted = false;
 bool FSsetup(void)
 {
+  // Mounted once, a remount could disturb a command file that is open (Startup.cpp)
+  if (fsMounted)
+  {
+    serial->println("Flash chip initialized!");
+    serial->println("Mounted filesystem!");
+    return true;
+  }
   // Init external flash
   if (!flash.begin()) serial->println("Error, failed to initialize flash chip!");
   else
@@ -516,10 +524,20 @@ bool FSsetup(void)
     else
     {
       serial->println("Mounted filesystem!");
+      fsMounted = true;
       return true;
     }
   }
   return false;
+}
+// Mounts the file system if it is not mounted, without messages. For the command files.
+bool FSmount(void)
+{
+  if (fsMounted) return true;
+  if (!flash.begin()) return false;
+  if (!fatfs.begin(&flash)) return false;
+  fsMounted = true;
+  return true;
 }
 void saveDefaults(void)
 {

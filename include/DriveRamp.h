@@ -11,6 +11,7 @@
 #define DRAMP_MAX_TIME     10000.0
 #define DRAMP_MAX_DELAY    10000.0    // Trigger delay, mS
 #define DRAMP_MAX_POINTS   32         // Shape table points
+#define DRAMP_FILE         "ramp.txt" // Ramp settings file, SAVERAMP / LOADRAMP
 
 void DriveRampInit(void);
 bool DriveRampOn(void);                 // True while fast ramp mode is enabled, the ramp owns the drive
@@ -44,5 +45,7 @@ void setDriveRampTrigger(char *val);
 void getDriveRampTrigger(void);
 void triggerDriveRamp(void);
 void getDriveRampRunning(void);
+void saveDriveRamp(void);
+void loadDriveRamp(void);
 
 #endif
