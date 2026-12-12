@@ -24,4 +24,21 @@ int RunCommandFile(const char *fname, CmdFileStatus *st);
 // Writes file fname, replacing it, with the text writer() prints. Returns 0 or an error code.
 int WriteCommandFile(const char *fname, void (*writer)(Print *out));
 
+// Startup file
+#define STARTUP_FILE      "startup.txt"
+#define STARTUP_OFF_FILE  "startup.off"    // Present when the startup file is turned off (SSTARTUPENA,FALSE)
+
+// Runs the startup file at power up, call at the end of setup(). bypass is true if the front panel
+// button was held at power up, the file is then not run.
+void StartupInit(bool bypass);
+
+// Host commands
+void cmdStartupClear(void);
+void cmdStartupAdd(void);              // CMDfunctionLine, reads the rest of the line
+void cmdStartupList(void);
+void cmdSetStartupEnable(char *val);
+void cmdGetStartupEnable(void);
+void cmdStartupRun(void);
+void cmdStartupStatus(void);
+
 #endif

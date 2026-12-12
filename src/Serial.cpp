@@ -16,6 +16,7 @@
 #include "reset.h"
 #include "RFgenScript.h"
 #include "DriveRamp.h"
+#include "Startup.h"
 
 extern ThreadController control;
 
@@ -164,6 +165,14 @@ Commands  CmdArray[] =   {
   {"GFRRUN",  CMDfunction,    0, (char *)getDriveRampRunning},           // TRUE during the trigger delay and the ramp
   {"SAVERAMP",CMDfunction,    0, (char *)saveDriveRamp},                 // Save the ramp settings to ramp.txt on the flash file system
   {"LOADRAMP",CMDfunction,    0, (char *)loadDriveRamp},                 // Load the ramp settings from ramp.txt
+// Startup file, see Startup.cpp
+  {"STARTUPCLR",  CMDfunction,     0, (char *)cmdStartupClear},          // Start a new, empty startup.txt
+  {"STARTUPADD",  CMDfunctionLine, 0, (char *)cmdStartupAdd},            // Add a command line to startup.txt, the rest of the line as sent
+  {"GSTARTUP",    CMDfunction,     0, (char *)cmdStartupList},           // List startup.txt, then END
+  {"SSTARTUPENA", CMDfunctionStr,  1, (char *)cmdSetStartupEnable},      // Startup file on or off, TRUE | FALSE
+  {"GSTARTUPENA", CMDfunction,     0, (char *)cmdGetStartupEnable},
+  {"STARTUPRUN",  CMDfunction,     0, (char *)cmdStartupRun},            // Run startup.txt now
+  {"GSTARTUPST",  CMDfunction,     0, (char *)cmdStartupStatus},         // Last run: state,lines,errors,firstErrLine,firstErr
 // Misc controls
   {"SGATE", CMDbool, 1, (char *)&rfgendata.Gate},                          // Gate, TRUE | FALSE
   {"GGATE", CMDbool, 0, (char *)&rfgendata.Gate},

@@ -23,6 +23,7 @@
 #include "FS7140.h"
 #include "RFgenScript.h"
 #include "DriveRamp.h"
+#include "Startup.h"
 
 
 #include "wiring_private.h"
@@ -679,6 +680,15 @@ void setup()
   functionPin.begin(PB);
   // Start connect status LED
   pinMode(PB,INPUT_PULLUP);
+  // Front panel button held at power up skips the startup file (Startup.cpp). Held means low for
+  // all of 20 mS.
+  delay(1);
+  bool startupBypass = true;
+  for(int i = 0; i < 20; i++)
+  {
+    if(digitalRead(PB) == HIGH) startupBypass = false;
+    delay(1);
+  }
   pinMode(RFON,OUTPUT);
   digitalWrite(RFON,HIGH);
   pinMode(STATUS_LT,OUTPUT);
@@ -692,6 +702,15 @@ void setup()
   Ethernet_init();
   ScriptInit();
   DriveRampInit();
+  // If the button was held at power up wait for its release, so loop() does not see the release
+  // as a press (RF on/off or tune), then fill the debounce history with released
+  if(startupBypass)
+  {
+    while(digitalRead(PB) == LOW) delay(10);
+    delay(50);
+    for(int i = 0; i < 16; i++) functionPin.up();
+  }
+  StartupInit(startupBypass);
 }
 
 // This function process all the serial IO and commands

@@ -156,6 +156,7 @@ static const char *const deniedCmds[] =
   "DELAY",
   // Flash writes (wear if called every tick) and SPI flash file system access
   "SAVE", "SAVEF", "SAVECAL", "LOADF", "LOADCAL", "SAVERAMP", "LOADRAMP",
+  "STARTUPCLR", "STARTUPADD", "GSTARTUP", "SSTARTUPENA", "GSTARTUPENA", "STARTUPRUN",
   // Ethernet adapter configuration and test
   "ENTEST", "SEIP", "SESNIP", "SEPORT", "SEGATE",
   // Host connection behavior, and the long command list

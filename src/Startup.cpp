@@ -9,6 +9,31 @@
 //
 // Files
 //   ramp.txt     The fast drive ramp settings, written by SAVERAMP, run by LOADRAMP
+//   startup.txt  Run at power up, at the end of setup(), to put the system in its operating mode
+//   startup.off  Present when the startup file is turned off with SSTARTUPENA,FALSE
+//
+// Startup file
+//   Run at power up if it exists and is turned on, unless the front panel button is held at power
+//   up (then setup() waits for the button to be released, so the release does not turn RF on).
+//   For example:
+//     LOADRAMP
+//     SFRTRG,ACTIVE
+//     SFRENA,TRUE
+//     DELAY,500
+//     SENA,TRUE
+//
+// Commands
+//   STARTUPCLR                     Start a new, empty startup.txt
+//   STARTUPADD,<command line>      Add a line to startup.txt, the rest of the line as sent, commas
+//                                  included, e.g. STARTUPADD,SFRTRG,ACTIVE. NAKs if the command is
+//                                  unknown or not allowed. A line starting with # is a comment.
+//   GSTARTUP                       List startup.txt, one line per line, then END
+//   SSTARTUPENA,TRUE|FALSE         Turn the startup file on or off without deleting it
+//   GSTARTUPENA
+//   STARTUPRUN                     Run startup.txt now. NAKs with the first failed line's error code
+//   GSTARTUPST                     Result of the last run: state,lines,errors,firstErrLine,firstErr
+//                                  state is NONE (not run), RAN, NOFILE, OFF, SKIPPED (button held)
+//                                  or NOFS (file system not mounted)
 //
 // Not allowed in a command file: commands that reset or jump, the interactive calibrations, flash
 // writes, and the commands that write or run command files (except LOADRAMP, which one file can
@@ -23,6 +48,7 @@
 extern FatVolume fatfs;
 bool FSmount(void);
 int  RunCommandLine(const char *line);
+Commands *FindCommand(const char *name);
 
 static int depth = 0;          // Command files being run, nested
 
@@ -111,6 +137,144 @@ int RunCommandFile(const char *fname, CmdFileStatus *st)
   f.close();
   depth--;
   return 0;
+}
+
+// Startup file
+
+enum StartupState { SU_NONE, SU_RAN, SU_NOFILE, SU_OFF, SU_SKIPPED, SU_NOFS };
+static const char *const stateNames[] = { "NONE", "RAN", "NOFILE", "OFF", "SKIPPED", "NOFS" };
+
+static uint8_t       suState = SU_NONE;
+static CmdFileStatus suStatus = { 0, 0, 0, 0 };
+
+// Runs startup.txt and records the result. Returns 0 if it was run, else an error code.
+static int runStartup(void)
+{
+  suStatus = { 0, 0, 0, 0 };
+  if (!FSmount()) { suState = SU_NOFS; return ERR_NOSDCARD; }
+  if (!fatfs.exists(STARTUP_FILE)) { suState = SU_NOFILE; return ERR_CANTOPENFILE; }
+  int err = RunCommandFile(STARTUP_FILE, &suStatus);
+  suState = (err == 0) ? SU_RAN : SU_NOFILE;
+  return err;
+}
+
+void StartupInit(bool bypass)
+{
+  if (bypass) { suState = SU_SKIPPED; return; }
+  if (!FSmount()) { suState = SU_NOFS; return; }
+  if (fatfs.exists(STARTUP_OFF_FILE)) { suState = SU_OFF; return; }
+  runStartup();
+}
+
+// STARTUPCLR
+void cmdStartupClear(void)
+{
+  if (!FSmount()) ERR(ERR_NOSDCARD);
+  File32 f = fatfs.open(STARTUP_FILE, O_WRITE | O_CREAT | O_TRUNC);
+  if (!f) ERR(ERR_CANTCREATEFILE);
+  f.close();
+  SendACK;
+}
+
+// STARTUPADD,<command line>. Reads the rest of the line as sent, spaces at the start and end
+// removed, checks that the command is known and allowed, and adds it to startup.txt.
+void cmdStartupAdd(void)
+{
+  static char line[CMDFILE_LINE_MAX];
+  int  n = 0;
+  bool tooLong = false;
+  if (RB_Next(&RB) != ',') { flushLine(); BADARG; }
+  RB_Get(&RB);
+  while (true)
+  {
+    char ch = RB_Next(&RB);
+    if ((ch == (char)0xFF) || (ch == '\n') || (ch == ';')) break;
+    RB_Get(&RB);
+    if (n < CMDFILE_LINE_MAX - 1) line[n++] = ch;
+    else tooLong = true;
+  }
+  line[n] = 0;
+  flushLine();
+  char *s = trim(line);
+  if (tooLong || (*s == 0)) BADARG;
+  if (*s != '#')
+  {
+    char   name[24];
+    size_t l = strcspn(s, ",");
+    if (l >= sizeof(name)) ERR(ERR_BADCMD);
+    memcpy(name, s, l);
+    name[l] = 0;
+    if ((FindCommand(name) == NULL) || fileCmdDenied(s)) ERR(ERR_BADCMD);
+  }
+  if (!FSmount()) ERR(ERR_NOSDCARD);
+  File32 f = fatfs.open(STARTUP_FILE, O_WRITE | O_CREAT | O_APPEND);
+  if (!f) ERR(ERR_CANTCREATEFILE);
+  f.println(s);
+  bool ok = !f.getWriteError();
+  if (!f.close()) ok = false;
+  if (!ok) ERR(ERR_CANTCREATEFILE);
+  SendACK;
+}
+
+// GSTARTUP, lists startup.txt then END
+void cmdStartupList(void)
+{
+  if (!FSmount()) ERR(ERR_NOSDCARD);
+  File32 f = fatfs.open(STARTUP_FILE, O_READ);
+  if (!f) ERR(ERR_CANTOPENFILE);
+  SendACKonly;
+  static char line[CMDFILE_LINE_MAX];
+  bool tooLong;
+  while (readLine(f, line, sizeof(line), &tooLong)) if (!SerialMute) serial->println(line);
+  f.close();
+  if (!SerialMute) serial->println("END");
+}
+
+// SSTARTUPENA,TRUE|FALSE. FALSE creates startup.off, TRUE removes it.
+void cmdSetStartupEnable(char *val)
+{
+  String token = val;
+  if ((token != "TRUE") && (token != "FALSE")) BADARG;
+  if (!FSmount()) ERR(ERR_NOSDCARD);
+  if (token == "TRUE")
+  {
+    if (fatfs.exists(STARTUP_OFF_FILE) && !fatfs.remove(STARTUP_OFF_FILE)) ERR(ERR_CANTDELETEFILE);
+  }
+  else
+  {
+    File32 f = fatfs.open(STARTUP_OFF_FILE, O_WRITE | O_CREAT | O_TRUNC);
+    if (!f) ERR(ERR_CANTCREATEFILE);
+    f.close();
+  }
+  SendACK;
+}
+
+void cmdGetStartupEnable(void)
+{
+  if (!FSmount()) ERR(ERR_NOSDCARD);
+  SendACKonly;
+  if (!SerialMute) serial->println(fatfs.exists(STARTUP_OFF_FILE) ? "FALSE" : "TRUE");
+}
+
+// STARTUPRUN, runs startup.txt now (even if it is turned off)
+void cmdStartupRun(void)
+{
+  int err = runStartup();
+  if (err != 0) ERR(err);
+  if (suStatus.errors > 0) ERR(suStatus.firstErr);
+  SendACK;
+}
+
+// GSTARTUPST, state,lines,errors,firstErrLine,firstErr
+void cmdStartupStatus(void)
+{
+  SendACKonly;
+  if (SerialMute) return;
+  serial->print(stateNames[suState]);       serial->print(",");
+  serial->print(suStatus.lines);            serial->print(",");
+  serial->print(suStatus.errors);           serial->print(",");
+  serial->print(suStatus.firstErrLine);     serial->print(",");
+  serial->println(suStatus.firstErr);
 }
 
 int WriteCommandFile(const char *fname, void (*writer)(Print *out))
