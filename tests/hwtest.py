@@ -228,6 +228,27 @@ def main():
     check('change during ramp: ramp kept old end', d.out()[2] == dc(40), d.out())
     run_ramp(d, Plan(0, 10, 2000, 1000), 'next ramp uses new end')
 
+    # --- Retrigger with no settings change between ramps (no plan rebuild, ramp mode not cycled)
+    for sb in ('HOLD', 3):
+        setup_ramp(d, 0, 30, 200, 5000, standby=sb)
+        p = Plan(0, 30, 200, 5000, standby=None if sb == 'HOLD' else sb)
+        trig = []
+        for k in range(3):
+            smp = run_ramp(d, p, 'repeat TFR %d, standby %s' % (k + 1, sb))
+            trig.append(smp[-1][3])
+        check('repeat TFR, standby %s: each TFR started a new ramp' % sb,
+              all(b - a > 100000 for a, b in zip(trig, trig[1:])), trig)
+
+    # --- Retrigger during a running ramp restarts it from the first level
+    setup_ramp(d, 0, 30, 1000, 1000)
+    d.ok('TFR'); time.sleep(0.4); first = d.out()
+    d.ok('TFR'); time.sleep(0.02); o = d.out()
+    check('retrigger during ramp goes back to the start', o[0] == 2 and o[1] < first[1] and o[2] < first[2], (first, o))
+    while d.out()[0] != 0: time.sleep(0.02)
+    o = d.out()
+    check('retrigger during ramp: full duration from the new start',
+          o[4] - first[4] > 300000 and abs((o[5] - o[4]) - 1000000) < 50 and o[2] == dc(30), (first, o))
+
     # --- SMDRV
     setup_ramp(d, 0, 40, 500, 1000)
     d.ok('SMDRV,20'); time.sleep(0.2)
